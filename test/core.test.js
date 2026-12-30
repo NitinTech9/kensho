@@ -49,7 +49,13 @@ function project(over = {}, dir = tempDir('kensho')) {
     for (const s of ['fetch', 'analyze', 'cases']) assert.equal(run('step', T, s, 'done').code, 0, s);
   };
   const approve = () => assert.match(say(`approve ${T} ${code()}`), /recorded the approval/);
-  return { dir, run, put, get, guard, say, code, ready, approve };
+  /** The reviewer's verdicts for the run on record: every test proves its case unless `over` says otherwise. */
+  const review = (over = {}) => {
+    const tests = get('run-api.json').tests.filter((t) => t.title.startsWith(`${T}:TC-`));
+    put('verdicts-api.json', { verdicts: tests.map((t) => ({ case: Number(/TC-(\d+)/.exec(t.title)[1]), test: t.title, verdict: 'proves', why: 'Checks the exact status and reads the order back.', ...over })) });
+    return run('verdict', T, 'api');
+  };
+  return { dir, run, put, get, guard, say, code, ready, approve, review };
 }
 
 const ANALYSIS = SECTIONS.map((s) => `## ${s}\n${s === 'Change risks' ? RISKS.join('\n') : s === 'User flows' ? '| Id | Flow |\n|---|---|\n| F1 | A manager cancels an order |' : ['Scope', 'Requirements vs code'].includes(s) ? 'The cancel handler in orders.js.' : 'None, the ticket does not touch it.'}\n`).join('\n');
@@ -260,14 +266,25 @@ test('automation is done only when the last signed run proved every approved cas
   fs.writeFileSync(spec, 'two');
   assert.match(done().out, /a\.spec\.ts changed after the last run/);
   record();
+  // Green is not enough: someone other than the author must have read the tests against the cases.
+  assert.match(done().out, /have not been reviewed against the cases/);
+  assert.match(p.review({ verdict: 'weak', why: 'Never reads the order back after the refusal.' }).out, /0 of 2 tests prove their case/);
+  assert.match(done().out, /TC-2 weak \(Never reads the order back after the refusal\.\)/);
+  assert.equal(p.review().code, 0);
   assert.equal(done().code, 0);
   assert.match(p.run('status', T).out, /api done\./);
+  const rev = p.get('review-api.json');
+  p.put('review-api.json', { ...rev, verdicts: rev.verdicts });
+  assert.equal(done().code, 0);
+  p.put('review-api.json', { ...rev, sig: 'x' });
+  assert.match(done().out, /review record was not written by "kensho verdict"/);
+  p.review();
 
   // What was proved stops holding when the files or the cases move on.
   fs.writeFileSync(spec, 'three');
   assert.match(p.run('status', T).out, /api done but no longer holds[\s\S]*changed after the last run/);
   p.run('redo', T, 'api');
-  assert.ok(!fs.existsSync(path.join(p.dir, '.kensho/tickets', T, 'run-api.json')), 'redo removes the old proof');
+  for (const f of ['run-api.json', 'review-api.json']) assert.ok(!fs.existsSync(path.join(p.dir, '.kensho/tickets', T, f)), 'redo removes the old proof');
 });
 
 test('a known bug is proven by a test that fails as expected, and only when the case says so', () => {
@@ -283,7 +300,40 @@ test('a known bug is proven by a test that fails as expected, and only when the 
   rec('passed');
   assert.match(p.run('step', T, 'api', 'done').out, /TC-2 is an approved known bug.+but ".+" passed/);
   rec('expected-failure');
+  assert.equal(p.review().code, 0);
   assert.equal(p.run('step', T, 'api', 'done').code, 0);
+});
+
+test('verdicts cover every test, name real tests and give a reason', () => {
+  const p = project();
+  p.ready();
+  p.approve();
+  assert.match(p.run('verdict', T, 'api').out, /no green api run to review/);
+  const r = { ticket: T, layer: 'api', at: new Date().toISOString(), target: 'http://localhost:3000', ok: true, passed: 2, failed: 0, files: {}, tests: [{ title: `${T}:TC-2 a`, status: 'passed' }, { title: `${T}:TC-4 b`, status: 'passed' }] };
+  p.put('run-api.json', { ...r, sig: sign.sigOf(r) });
+  assert.match(p.run('verdict', T, 'api').out, /write the verdicts to/);
+  const verdicts = (list) => {
+    p.put('verdicts-api.json', { verdicts: list });
+    return p.run('verdict', T, 'api').out;
+  };
+  const ok = { case: 2, test: `${T}:TC-2 a`, verdict: 'proves', why: 'Checks 200 and reads the order back.' };
+  assert.match(verdicts([ok]), /TC-4: no verdict for "ABC-1:TC-4 b"/);
+  assert.match(verdicts([ok, { ...ok, case: 4 }]), /must be the full title of a test in the last run that cites TC-4/);
+  assert.match(verdicts([ok, { ...ok, case: 4, test: `${T}:TC-4 b`, verdict: 'fine' }]), /"verdict" must be proves, weak, wrong/);
+  assert.match(verdicts([ok, { ...ok, case: 4, test: `${T}:TC-4 b`, why: 'ok' }]), /"why" must say what the test checks/);
+  // Only the reviewer records verdicts, and the reviewer changes nothing else.
+  const reviewer = { agent_id: 'x', agent_type: 'kensho:test-reviewer' };
+  const cmd = { command: `kensho verdict ${T} api` };
+  assert.equal(p.guard('Bash', cmd), 'block');
+  assert.equal(p.guard('Bash', cmd, AGENT), 'block');
+  assert.equal(p.guard('Bash', { command: `cd . && "kensho" verdict ${T} api` }, AGENT), 'block');
+  assert.equal(p.guard('Bash', cmd, reviewer), 'allow');
+  assert.equal(p.guard('Bash', { command: `kensho select ${T} api; cat tests/api/a.spec.ts | head -50` }, reviewer), 'allow');
+  assert.equal(p.guard('Bash', { command: 'npx playwright test' }, reviewer), 'block');
+  assert.equal(p.guard('Write', { file_path: path.join(p.dir, '.kensho/tickets', T, 'verdicts-api.json') }, reviewer), 'allow');
+  assert.equal(p.guard('Write', { file_path: path.join(p.dir, 'tests/api/a.spec.ts') }, reviewer), 'block');
+  assert.equal(p.guard('Write', { file_path: path.join(p.dir, '.kensho/tickets', T, 'review-api.json') }, reviewer), 'block');
+  assert.equal(p.guard('Write', { file_path: path.join(p.dir, '.kensho/tickets', T, 'review-api.json') }), 'block');
 });
 
 test('a step is skipped only when it has nothing to do, and redoing the cases cancels the approval', () => {

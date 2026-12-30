@@ -54,6 +54,7 @@ To try it without your own product, use the [demo app](examples/demo-app/README.
 - **Approve its own work.** An approval is recorded only when you send `approve <ticket> <code>` as a message of your own. No command does it, so nothing Claude or an agent runs can. The code belongs to the exact list you were shown, with every field of every case, and any later change cancels the approval.
 - **Hide a bug.** When the product breaks an approved rule, the test stays red and you get a bug report. A test may be marked as an expected failure only for a case you approved as a known bug.
 - **Claim a run that did not happen.** A step is done only when the last run proved every approved case: a test that names the case as `<ticket>:TC-<id>` in its title ran and passed, against the address in the config, with no retries, after the approval, and no file it depends on has changed since. A skipped test or a comment proves nothing.
+- **Take a passing test at its word.** After a green run a separate reviewer agent reads each test against its case, and the step is done only when every test would fail if the product broke the rule. The agent that wrote the tests cannot record that review.
 - **Post to Jira twice,** or without an approval. Two sessions posting the same ticket cannot take each other's claims.
 - **Leave a flow untested without saying so.** Every user flow the analysis finds needs a case, or a finding that says why not.
 - **Change product code,** read files that hold secrets, or run against an address in `app.blockedHosts`.

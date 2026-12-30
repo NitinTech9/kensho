@@ -33,6 +33,7 @@ Tickets
   kensho review <ticket>                 the full list a person approves, and the code they type to approve it
   kensho select <ticket> api|ui          the approved cases for one layer, as JSON
   kensho coverage <ticket> api|ui <test files...>
+  kensho verdict <ticket> api|ui         record the test reviewer's verdicts (reviewer agent only)
 
 Jira record
   kensho jira show <ticket>
@@ -132,7 +133,17 @@ function runProblem(r, id, layer) {
     if (!fs.existsSync(abs) || sha(abs) !== run.files[f]) return `${f} changed after the last run. Run it again`;
   }
   const open = cases.unproven(cases.casesFor(planOf(r, id), layer), run.tests, id);
-  return open.length ? open.join('; ') : null;
+  return open.length ? open.join('; ') : reviewProblem(r, id, layer, run);
+}
+
+/** A green run shows the tests pass. The review shows they test what the cases say. */
+function reviewProblem(r, id, layer, run) {
+  const rev = P.readJson(P.ticketFile(r, id, `review-${layer}.json`));
+  if (!rev) return `the ${layer} tests have not been reviewed against the cases. Start the kensho:test-reviewer agent`;
+  if (!sign.valid(rev) || rev.ticket !== id || rev.layer !== layer) return `the ${layer} review record was not written by "kensho verdict". Review the tests again`;
+  for (const f of Object.keys(run.files || {})) if (rev.files[f] !== run.files[f]) return `${f} changed after the tests were reviewed. Review them again`;
+  const bad = rev.verdicts.filter((v) => v.verdict !== 'proves');
+  return bad.length ? `the review found tests that do not prove their case: ${bad.map((v) => `TC-${v.case} ${v.verdict} (${v.why})`).join('; ')}` : null;
 }
 
 /** A step is done only when its output passes. */
@@ -299,7 +310,7 @@ const cmds = {
       // Redoing the cases or anything before them means the list will be written again.
       if (from <= order.indexOf('cases')) s.approval = null;
       P.writeJson(P.ticketFile(r, id, 'state.json'), s);
-      for (const k of cleared) if (['api', 'ui'].includes(k)) fs.rmSync(P.ticketFile(r, id, `run-${k}.json`), { force: true });
+      for (const k of cleared) if (['api', 'ui'].includes(k)) for (const f of ['run', 'review']) fs.rmSync(P.ticketFile(r, id, `${f}-${k}.json`), { force: true });
     });
     P.print(statusLine(r, id));
   },
@@ -343,6 +354,27 @@ const cmds = {
       errors: missing.map((n) => `TC-${n} has no test. Cite it as "${id}:TC-${n}" in the test title`),
       warnings: unknown.map((n) => `${id}:TC-${n} is cited but is not one of the ${layer} cases of ${id}`),
     });
+  },
+
+  verdict({ rest: [id, layer] }) {
+    const r = root();
+    if (!['api', 'ui'].includes(layer)) throw new Error('usage: kensho verdict <ticket> api|ui');
+    const a = state.approvalOf(r, P.checkTicket(id));
+    if (!a.ok) throw new Error(`cannot review ${id}: ${a.why}`);
+    const run = P.readJson(P.ticketFile(r, id, `run-${layer}.json`));
+    if (!run || !sign.valid(run) || !run.ok) throw new Error(`there is no green ${layer} run to review. The tests are run first`);
+    for (const f of Object.keys(run.files)) if (!fs.existsSync(path.join(r, f)) || sha(path.join(r, f)) !== run.files[f]) throw new Error(`${f} changed after the last run. It must be run again before it is reviewed`);
+    const draft = P.readJson(P.ticketFile(r, id, `verdicts-${layer}.json`));
+    if (!draft) throw new Error(`write the verdicts to .kensho/tickets/${id}/verdicts-${layer}.json first (see: kensho guide test-review)`);
+    const list = cases.casesFor(planOf(r, id), layer);
+    const errors = cases.verdictProblems(list, run.tests, draft.verdicts, id);
+    if (errors.length) return report(`${id} ${layer} verdicts`, { errors, warnings: [] });
+    const rec = { ticket: id, layer, at: new Date().toISOString(), files: run.files, verdicts: draft.verdicts.map(({ case: n, test, verdict, why }) => ({ case: n, test, verdict, why })) };
+    P.writeJson(P.ticketFile(r, id, `review-${layer}.json`), { ...rec, sig: sign.sigOf(rec) });
+    const bad = rec.verdicts.filter((v) => v.verdict !== 'proves');
+    for (const v of bad) P.print(`TC-${v.case} ${v.verdict}: ${v.why}`);
+    P.print(`${id} ${layer}: ${rec.verdicts.length - bad.length} of ${rec.verdicts.length} tests prove their case`);
+    if (bad.length) process.exitCode = 1;
   },
 
   jira({ rest: [sub, id, ...args], flags }) {
