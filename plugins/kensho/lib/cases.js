@@ -1,11 +1,24 @@
 'use strict';
-// cases.json: the checks a list must pass, the table a person reviews, and which stage owns a case.
+// cases.json: the checks a list must pass, the list a person reviews, and what proves a case.
+const fs = require('fs');
+const path = require('path');
 const LAYERS = ['ui', 'api', 'manual'];
 const EVIDENCE = ['ticket', 'comment', 'pr', 'source', 'probe', 'existing-test', 'user-decision'];
 const ENDPOINT = /^(GET|POST|PUT|PATCH|DELETE) \/\S*$/;
 
-/** { errors, warnings } for a parsed cases.json. */
-function check(plan, id) {
+/** Why a `source` reference is not usable, or null. Only a ref with a folder in it can be looked up. */
+function sourceProblem(ref, roots) {
+  const m = /^([^\s:]+):(\d+)/.exec(String(ref));
+  if (!m) return `"${ref}" should be file:line, such as src/orders.js:57`;
+  const dirs = roots.filter((d) => fs.existsSync(d));
+  if (!m[1].includes('/') || !dirs.length) return null;
+  const file = dirs.map((d) => path.resolve(d, m[1])).find((f) => fs.existsSync(f));
+  if (!file) return `${m[1]} is not a file in the product code`;
+  return fs.readFileSync(file, 'utf8').split('\n').length < Number(m[2]) ? `${m[1]} has no line ${m[2]}` : null;
+}
+
+/** { errors, warnings } for a parsed cases.json. `seen` is every case number used so far. */
+function check(plan, id, { root, config = {}, seen = [], flows } = {}) {
   const errors = [];
   const warnings = [];
   if (!plan || typeof plan !== 'object') return { errors: ['cases.json is empty'], warnings };
@@ -13,8 +26,11 @@ function check(plan, id) {
   for (const k of ['cases', 'findings', 'questions']) if (!Array.isArray(plan[k])) errors.push(`"${k}" must be an array (use [] when there are none)`);
   if (errors.length) return { errors, warnings };
   if (!plan.cases.length) errors.push('there are no cases');
+  if (plan.publicEndpoints !== undefined && (!Array.isArray(plan.publicEndpoints) || plan.publicEndpoints.some((e) => !ENDPOINT.test(e)))) errors.push('"publicEndpoints" must be a list such as ["GET /health"]');
+  const products = root ? ((config.productCode || {}).paths || []).map((p) => path.resolve(root, p)) : [];
+  const highest = Math.max(0, ...seen);
 
-  const seen = new Set();
+  const used = new Set();
   const texts = new Map();
   for (const c of plan.cases) {
     const at = `TC-${c.id}`;
@@ -22,10 +38,11 @@ function check(plan, id) {
       errors.push(`a case has id "${c.id}": ids are whole numbers from 1`);
       continue;
     }
-    if (seen.has(c.id)) errors.push(`${at} is used twice`);
-    seen.add(c.id);
+    if (used.has(c.id)) errors.push(`${at} is used twice`);
+    used.add(c.id);
+    if (!seen.includes(c.id) && c.id < highest) errors.push(`${at}: numbers are never reused, and ${highest} has been used. A new case gets the next unused number`);
     if (!/^Verify that /.test(c.text || '')) errors.push(`${at}: text must start with "Verify that "`);
-    else if (c.text.split(/\s+/).length > 45) warnings.push(`${at}: ${c.text.split(/\s+/).length} words, aim for 35 or fewer`);
+    else if (c.text.split(/\s+/).length > 35) warnings.push(`${at}: ${c.text.split(/\s+/).length} words, aim for 35 or fewer`);
     const key = String(c.text).toLowerCase().replace(/\s+/g, ' ').trim();
     if (texts.has(key)) errors.push(`${at} repeats TC-${texts.get(key)}`);
     else texts.set(key, c.id);
@@ -33,7 +50,11 @@ function check(plan, id) {
     if (!LAYERS.includes(c.layer)) errors.push(`${at}: layer must be ${LAYERS.join(', ')}`);
     const ev = Array.isArray(c.evidence) ? c.evidence : [];
     if (!ev.length) errors.push(`${at}: no evidence. Say what the expected result rests on, or move it to "questions"`);
-    for (const e of ev) if (!e || !EVIDENCE.includes(e.kind) || !e.ref) errors.push(`${at}: each evidence needs a kind (${EVIDENCE.join(', ')}) and a ref`);
+    for (const e of ev) {
+      if (!e || !EVIDENCE.includes(e.kind) || !e.ref) errors.push(`${at}: each evidence needs a kind (${EVIDENCE.join(', ')}) and a ref`);
+      else if (e.kind === 'source' && sourceProblem(e.ref, products)) errors.push(`${at}: evidence ${sourceProblem(e.ref, products)}`);
+    }
+    if (c.knownBug !== undefined && (typeof c.knownBug !== 'string' || !c.knownBug.trim())) errors.push(`${at}: knownBug must be the reason, in one line`);
     if (c.layer !== 'manual' && !c.given) errors.push(`${at}: "given" is missing (the data or state the test starts from)`);
     if (c.layer === 'api') {
       if (!ENDPOINT.test(c.endpoint || '')) errors.push(`${at}: endpoint must look like "POST /orders/{id}"`);
@@ -44,6 +65,19 @@ function check(plan, id) {
   }
   for (const [i, f] of plan.findings.entries()) if (!f.title || !f.needs) errors.push(`finding ${i + 1}: title and needs are required`);
   for (const [i, q] of plan.questions.entries()) if (!q.question) errors.push(`question ${i + 1}: question is missing`);
+
+  // Every flow the analysis found is tested, or a finding says why it is not.
+  if (flows) {
+    const ids = flows.map((f) => f.id);
+    const used = new Set();
+    for (const x of [...plan.cases, ...plan.findings]) {
+      for (const f of Array.isArray(x.flows) ? x.flows : []) {
+        if (!ids.includes(f)) errors.push(`${x.id ? `TC-${x.id}` : `finding "${x.title}"`}: there is no flow ${f} in the analysis`);
+        used.add(f);
+      }
+    }
+    for (const f of flows) if (!used.has(f.id)) errors.push(`flow ${f.id} (${f.text}) has no case. Add "flows": ["${f.id}"] to the case that covers it, or to a finding that says why it is not tested`);
+  }
 
   // Per endpoint: the cases a reviewer nearly always asks for.
   const byEndpoint = new Map();
@@ -59,8 +93,9 @@ function check(plan, id) {
 }
 
 const cell = (s) => String(s === undefined || s === null || s === '' ? '-' : s).replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
+const flat = (v) => (typeof v === 'string' ? v : JSON.stringify(v)).replace(/\s*\n\s*/g, ' ');
 
-/** The full list a person reviews, as Markdown. `keys` maps case id to an existing Jira key. */
+/** Everything a person approves, as Markdown: every field of every case, because all of it is in the approval. `keys` maps case id to an existing Jira key. */
 function render(plan, keys = {}) {
   const out = [`# Test cases for ${plan.ticket}: ${plan.summary || ''}`.trim(), ''];
   if (plan.questions.length) {
@@ -78,16 +113,47 @@ function render(plan, keys = {}) {
   for (const c of plan.cases) out.push(`| ${c.id} | ${cell(c.text)}${c.knownBug ? ' **(known bug)**' : ''} | ${cell(c.section)} | ${c.layer} | ${keys[c.id] || '-'} |`);
   const n = (l) => plan.cases.filter((c) => c.layer === l).length;
   out.push('', `**Total: ${plan.cases.length}** (UI ${n('ui')}, API ${n('api')}, manual ${n('manual')})`);
+
+  out.push('', '## What each case starts from and expects', '');
+  for (const c of plan.cases) {
+    out.push(`**TC-${c.id}**${c.endpoint ? ` \`${c.endpoint}\`` : ''}`);
+    if (c.knownBug) out.push(`- Known bug, so its test is expected to fail: ${flat(c.knownBug)}`);
+    if (c.given) out.push(`- Given: ${flat(c.given)}`);
+    for (const [k, v] of Object.entries(c.expected || {})) out.push(`- Expected ${k}: ${flat(v)}`);
+    for (const e of c.evidence || []) out.push(`- Evidence (${e.kind}): ${flat(e.ref)}`);
+    for (const [k, v] of Object.entries(c)) if (!['id', 'text', 'section', 'layer', 'endpoint', 'knownBug', 'given', 'expected', 'evidence'].includes(k)) out.push(`- ${k}: ${flat(v)}`);
+    out.push('');
+  }
+  const open = plan.publicEndpoints || [];
+  out.push(`**Endpoints with no sign-in case, because they are public:** ${open.length ? open.map((e) => `\`${e}\``).join(', ') : 'none'}`);
   return out.join('\n');
 }
 
 const casesFor = (plan, layer) => plan.cases.filter((c) => c.layer === layer);
 
-/** Which of these case ids no file cites. A test cites a case with "TC-<id>" in its title or a comment. */
-function uncovered(list, sources) {
-  const cited = new Set();
-  for (const src of sources) for (const m of src.matchAll(/\bTC-(\d+)\b/g)) cited.add(Number(m[1]));
-  return { missing: list.filter((c) => !cited.has(c.id)).map((c) => c.id), unknown: [...cited].filter((n) => !list.some((c) => c.id === n)).sort((a, b) => a - b) };
+/** A test cites a case as "<ticket>:TC-<id>" in its title. The ticket is there because numbers start at 1 for every ticket. */
+const cited = (text, ticket) => [...String(text).matchAll(new RegExp(`\\b${ticket}:TC-(\\d+)\\b`, 'g'))].map((m) => Number(m[1]));
+
+/** Before a run: which of these case ids no file cites, and which cited ids are not cases. */
+function uncovered(list, sources, ticket) {
+  const all = new Set(sources.flatMap((src) => cited(src, ticket)));
+  return { missing: list.filter((c) => !all.has(c.id)).map((c) => c.id), unknown: [...all].filter((n) => !list.some((c) => c.id === n)).sort((a, b) => a - b) };
 }
 
-module.exports = { LAYERS, EVIDENCE, check, render, casesFor, uncovered };
+/** After a run: why each case is not proven by the tests that ran. `tests` is [{ title, status }] from the run record. */
+function unproven(list, tests, ticket) {
+  const by = new Map();
+  for (const t of tests || []) for (const n of cited(t.title, ticket)) by.set(n, [...(by.get(n) || []), t]);
+  const out = [];
+  for (const c of list) {
+    const mine = by.get(c.id) || [];
+    const want = c.knownBug ? 'expected-failure' : 'passed';
+    const bad = mine.find((t) => t.status !== want);
+    if (!mine.length) out.push(`TC-${c.id} has no test in the last run (cite it as "${ticket}:TC-${c.id}" in the test title)`);
+    else if (bad && c.knownBug) out.push(`TC-${c.id} is an approved known bug, so its test must be marked as an expected failure and fail, but "${bad.title}" ${bad.status}`);
+    else if (bad) out.push(`TC-${c.id}: "${bad.title}" was ${bad.status}. Only a pass proves a case${bad.status === 'expected-failure' ? ', and an expected failure needs knownBug on the approved case' : ''}`);
+  }
+  return out;
+}
+
+module.exports = { LAYERS, EVIDENCE, check, render, casesFor, uncovered, unproven };

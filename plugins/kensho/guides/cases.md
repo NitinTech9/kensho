@@ -6,7 +6,7 @@ You turn the analysis into `.kensho/tickets/<ID>/cases.json`. A person reviews t
 
 A developer's test proves the code. A tester's case proves the product: who does what, on which record, and what they see.
 
-- **One line per case:** "Verify that a store manager can cancel order 1042 before it ships, and it shows as Cancelled in the list." Aim for 35 words or fewer.
+- **One line per case:** "Verify that a store manager can cancel order 1042 before it ships, and it shows as Cancelled in the list." Aim for 35 words or fewer: the check warns above that.
 - **Real data.** Use the records and values the ticket names. Never swap them for made-up ones.
 - **Every case must be able to fail.** If this change cannot affect a case, leave it out.
 - **Match the size of the change.** A one-line fix needs a handful of cases. A feature needs up to about 30.
@@ -23,7 +23,7 @@ A developer's test proves the code. A tester's case proves the product: who does
 7. A record from before the change, taken through a full flow.
 8. What must stay the same: the default option beside a new one, and fields the edit must not touch.
 
-**API cases** pin what a user cannot see: exact status, error field, saved data. Every endpoint needs one case for a request that is not signed in, unless it is public (then list it in `publicEndpoints`). Every endpoint that changes data needs one case with `expected.persisted`.
+**API cases** pin what a user cannot see: exact status, error field, saved data. Every endpoint needs one case for a request that is not signed in, unless it is public (then list it in `publicEndpoints`, which the reviewer sees and approves like a case). Every endpoint that changes data needs one case with `expected.persisted`.
 
 **Manual cases** are only for what no test can check: another company's system, paper, production-size data, a release step. "Hard to automate" is not a reason.
 
@@ -43,13 +43,14 @@ A developer's test proves the code. A tester's case proves the product: who does
     { "title": "The monthly report still counts cancelled orders.", "detail": "report.js:88 was not changed.", "needs": "a product decision before release" }
   ],
   "questions": [
-    { "question": "Can a clerk cancel, or only a manager?", "options": ["Managers only", "Both"], "cases": [4] }
+    { "question": "Can a clerk cancel, or only a manager?", "options": ["Managers only", "Both"], "cases": [1] }
   ],
   "cases": [
     {
       "id": 1,
       "section": "Cancelling an order",
       "layer": "ui",
+      "flows": ["F1"],
       "text": "Verify that a manager can cancel order 1042 before it ships, and it shows as Cancelled in the list.",
       "given": "a manager, and a paid order that has not shipped",
       "expected": { "message": "Order cancelled" },
@@ -63,16 +64,28 @@ A developer's test proves the code. A tester's case proves the product: who does
       "endpoint": "POST /orders/{id}/cancel",
       "given": "a paid order created by the test",
       "expected": { "status": 200, "persisted": "GET /orders/{id} returns status cancelled" },
-      "evidence": [{ "kind": "source", "ref": "orders.js:57" }]
+      "evidence": [{ "kind": "source", "ref": "src/orders.js:57" }]
+    },
+    {
+      "id": 3,
+      "section": "API: cancel",
+      "layer": "api",
+      "text": "Verify that cancelling without being signed in returns 401 and the order does not change.",
+      "endpoint": "POST /orders/{id}/cancel",
+      "given": "a paid order, and a request with no session",
+      "expected": { "status": 401 },
+      "evidence": [{ "kind": "source", "ref": "src/auth.js:12" }]
     }
   ]
 }
 ```
 
 - `layer` is `ui`, `api` or `manual`. A check that needs both goes to `ui`.
-- `evidence.kind` is `ticket`, `comment`, `pr`, `source`, `probe`, `existing-test` or `user-decision`. No evidence means it is a question, not a case.
-- `knownBug`: set it to a one-line reason when the product is wrong today. The case still states the correct behaviour.
+- `evidence.kind` is `ticket`, `comment`, `pr`, `source`, `probe`, `existing-test` or `user-decision`. No evidence means it is a question, not a case. A `source` ref is `file:line` with the path from the top of the product code, as the analysis cites it. The check looks the file and line up.
+- `knownBug`: set it to a one-line reason when the product is wrong today. The case still states the correct behaviour. Only a case with `knownBug` may have a test that is expected to fail, and the reviewer sees the reason.
 - `extends`: the existing test file this belongs in, when there is one.
-- **Ids are permanent.** Tests and Jira point at them. Removing a case leaves a gap, and a new case gets the next unused number.
+- `flows`: the ids from "User flows" in the analysis that this case covers. Every flow needs a case, or a finding with the same `flows` field that says why it is not tested. The check refuses a list that leaves a flow out.
+- **Ids are permanent.** Tests and Jira point at them. Removing a case leaves a gap, and a new case gets the next unused number. The check refuses a number below the highest one ever used.
+- The reviewer is shown every field of every case, because all of it is approved. Write `given` and `expected` for a person to read.
 
 Finish with `kensho check <ID> cases` and fix what it reports.

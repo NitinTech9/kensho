@@ -14,7 +14,7 @@ Arguments: `$ARGUMENTS`: the ticket id, then `api` or `ui`. Without a layer, do 
 4. **Check its report against the record.** Run `kensho status <ID>` and read `.kensho/tickets/<ID>/run-<layer>.json`. If they disagree, the record is right.
 5. Tell the user:
    - the test files, and the passed, failed and skipped counts
-   - each suspected product bug, as steps, expected and actual. The test for it stays red until they decide. If they confirm the bug, add it to `.kensho/knowledge/known-bugs.md`, set `knownBug` on the case, and have the user approve the list again
+   - each suspected product bug, as steps, expected and actual. The test for it stays red until they decide. If they confirm the bug, add it to `.kensho/knowledge/known-bugs.md`, set `knownBug` on the case, and take the list through `/kensho:cases <ID>` so the user approves it again. Only then may the test be marked as an expected failure
    - any case without a test, and why
 6. If the run taught us something about the product, offer to add it to `.kensho/knowledge/product/<module>.md`.
 

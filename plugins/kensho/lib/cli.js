@@ -8,6 +8,7 @@ const state = require('./state.js');
 const cases = require('./cases.js');
 const analysis = require('./analysis.js');
 const ledger = require('./ledger.js');
+const sign = require('./sign.js');
 
 const PLUGIN = path.resolve(__dirname, '..');
 const PACK_RE = /^kensho-[a-z0-9-]+$/;
@@ -27,10 +28,9 @@ Project
 Tickets
   kensho status [<ticket>]               progress and the next step
   kensho step <ticket> <step> <status> [--note "..."]
-  kensho redo <ticket> <step>            clear a step and every later one
+  kensho redo <ticket> <step>            clear a step, every later one, and what they proved
   kensho check <ticket> ticket|analysis|cases
-  kensho review <ticket>                 the full list a person approves
-  kensho approve <ticket> --by "<name>" [--note "..."]    people only
+  kensho review <ticket>                 the full list a person approves, and the code they type to approve it
   kensho select <ticket> api|ui          the approved cases for one layer, as JSON
   kensho coverage <ticket> api|ui <test files...>
 
@@ -39,7 +39,7 @@ Jira record
   kensho jira linked <ticket> [KEY...]   tests Jira already links to the ticket
   kensho jira claim <ticket> <case...>   before creating their issues
   kensho jira add <ticket> <case=KEY...> after creating, or for an existing match
-  kensho jira release <ticket> <case...> a claimed case that Jira does not have`;
+  kensho jira release <ticket> <case...> --token <from claim>   a claimed case that Jira does not have`;
 
 function parse(argv) {
   const flags = {};
@@ -90,14 +90,21 @@ function checkTicketFile(t, id) {
   const errors = [];
   if (!t) return { errors: ['ticket.json is missing'], warnings: [] };
   if (t.ticket !== id) errors.push(`"ticket" is "${t.ticket}", expected "${id}"`);
-  for (const k of ['summary', 'description', 'source']) if (!t[k]) errors.push(`"${k}" is missing`);
+  for (const k of ['summary', 'description']) if (!t[k]) errors.push(`"${k}" is missing`);
+  if (!['jira', 'pasted'].includes(t.source)) errors.push('"source" must be "jira" (read with a Jira tool) or "pasted" (the user pasted it). A ticket is never written from memory');
   if (!Array.isArray(t.comments)) errors.push('"comments" must be an array (use [] when there are none)');
   return { errors, warnings: [] };
 }
 
+/** The flows of the ticket's analysis, or undefined when there is no analysis to hold the cases to. */
+function flowsOf(r, id) {
+  const f = P.ticketFile(r, id, 'analysis.md');
+  return fs.existsSync(f) ? analysis.flows(fs.readFileSync(f, 'utf8')) : undefined;
+}
+
 function runCheck(r, id, what) {
   if (what === 'ticket') return checkTicketFile(P.readJson(P.ticketFile(r, id, 'ticket.json')), id);
-  if (what === 'cases') return cases.check(planOf(r, id), id);
+  if (what === 'cases') return cases.check(planOf(r, id), id, { root: r, config: P.loadConfig(r), seen: state.read(r, id).caseIds, flows: flowsOf(r, id) });
   if (what === 'analysis') {
     const f = P.ticketFile(r, id, 'analysis.md');
     return fs.existsSync(f) ? analysis.check(fs.readFileSync(f, 'utf8')) : { errors: ['analysis.md is missing'], warnings: [] };
@@ -111,16 +118,21 @@ const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest
 function runProblem(r, id, layer) {
   const a = state.approvalOf(r, id);
   if (!a.ok) return a.why;
+  const config = P.loadConfig(r);
   const run = P.readJson(P.ticketFile(r, id, `run-${layer}.json`));
   if (!run) return `there is no ${layer} test run on record`;
+  if (!sign.valid(run)) return `the ${layer} run record was not written by the stack pack's run command. Run the tests again`;
+  if (run.ticket !== id || run.layer !== layer) return `the run on record is for ${run.ticket} ${run.layer}, not ${id} ${layer}`;
+  if (!(Date.parse(run.at) >= Date.parse(a.at))) return `the cases were approved after the last ${layer} run. Run it again`;
+  if (run.target !== P.targetOf(config, layer)) return `the last ${layer} run was against ${run.target || 'no address'}, but the config says ${P.targetOf(config, layer)}. Run it again`;
+  if (P.blockedHost(config, run.target)) return `the last ${layer} run was against ${run.target}, which is in app.blockedHosts`;
   if (!run.ok) return `the last ${layer} run was not green (${run.failed} failed, ${run.passed} passed)`;
-  const files = Object.keys(run.files || {});
-  for (const f of files) {
+  for (const f of Object.keys(run.files || {})) {
     const abs = path.join(r, f);
     if (!fs.existsSync(abs) || sha(abs) !== run.files[f]) return `${f} changed after the last run. Run it again`;
   }
-  const { missing } = cases.uncovered(cases.casesFor(planOf(r, id), layer), files.map((f) => fs.readFileSync(path.join(r, f), 'utf8')));
-  return missing.length ? `no test covers ${missing.map((n) => `TC-${n}`).join(', ')}` : null;
+  const open = cases.unproven(cases.casesFor(planOf(r, id), layer), run.tests, id);
+  return open.length ? open.join('; ') : null;
 }
 
 /** A step is done only when its output passes. */
@@ -130,12 +142,32 @@ function whyNotDone(r, id, step) {
   if (step === 'analyze') return fail(runCheck(r, id, 'analysis'));
   if (step === 'cases') return fail(runCheck(r, id, 'cases'));
   if (step === 'jira') {
+    const a = state.approvalOf(r, id);
+    if (!a.ok) return a.why;
     const l = ledger.read(r, id);
     if (Object.keys(l.pending).length) return `cases ${Object.keys(l.pending).join(', ')} were claimed but not recorded`;
     const left = planOf(r, id).cases.filter((c) => !l.issues[c.id]).map((c) => c.id);
     return left.length ? `cases ${left.join(', ')} have no Jira issue` : null;
   }
   return runProblem(r, id, step);
+}
+
+/** Why a step may not be skipped, or null. Only work that is truly optional can be. */
+function whyNotSkipped(r, id, step) {
+  if (step === 'jira') return null;
+  if (!['api', 'ui'].includes(step)) return `${step} cannot be skipped`;
+  const n = cases.casesFor(planOf(r, id), step).length;
+  return n ? `${n} ${step} case(s) are waiting for a test. Use "blocked" with a note when they cannot be automated now` : null;
+}
+
+/** Why a step that was marked done no longer is, or null. */
+function lapsed(r, id, step) {
+  if ((state.read(r, id).steps[step] || {}).status !== 'done' || step === 'jira') return null;
+  try {
+    return whyNotDone(r, id, step);
+  } catch (e) {
+    return e.message;
+  }
 }
 
 function next(r, id) {
@@ -151,7 +183,7 @@ function next(r, id) {
 
 function statusLine(r, id) {
   const s = state.read(r, id);
-  const steps = state.STEPS.filter((k) => s.steps[k]).map((k) => `${k} ${s.steps[k].status}`).join(', ') || 'not started';
+  const steps = state.STEPS.filter((k) => s.steps[k]).map((k) => `${k} ${s.steps[k].status}${lapsed(r, id, k) ? ' but no longer holds' : ''}`).join(', ') || 'not started';
   return `${id}: ${steps}. Next: ${next(r, id)}`;
 }
 
@@ -232,7 +264,11 @@ const cmds = {
     }
     P.print(statusLine(r, P.checkTicket(id)));
     if (P.readJson(P.ticketFile(r, id, 'cases.json'))) P.print(`Approval: ${state.approvalOf(r, id).why}`);
-    for (const [k, v] of Object.entries(state.read(r, id).steps)) if (v.note) P.print(`${k}: ${v.note}`);
+    for (const [k, v] of Object.entries(state.read(r, id).steps)) {
+      if (v.note) P.print(`${k}: ${v.note}`);
+      const why = lapsed(r, id, k);
+      if (why) P.print(`${k} no longer holds: ${why}`);
+    }
   },
 
   step({ rest: [id, step, status], flags }) {
@@ -242,7 +278,12 @@ const cmds = {
       const why = whyNotDone(r, id, step);
       if (why) throw new Error(`${step} is not done: ${why}`);
     }
+    if (status === 'skipped' && state.STEPS.includes(step)) {
+      const why = whyNotSkipped(r, id, step);
+      if (why) throw new Error(`${step} cannot be skipped: ${why}`);
+    }
     state.setStep(r, id, step, status, typeof flags.note === 'string' ? flags.note : undefined);
+    if (step === 'cases' && status === 'done') state.rememberIds(r, id, planOf(r, id).cases.map((c) => c.id));
     P.print(`${id}: ${step} ${status}`);
   },
 
@@ -253,8 +294,12 @@ const cmds = {
     if (from === -1) throw new Error(`redo which step? ${order.join(', ')}`);
     P.withLock(r, P.checkTicket(id), () => {
       const s = state.read(r, id);
-      for (const k of step === 'api' ? ['api'] : order.slice(from)) delete s.steps[k];
+      const cleared = step === 'api' ? ['api'] : order.slice(from);
+      for (const k of cleared) delete s.steps[k];
+      // Redoing the cases or anything before them means the list will be written again.
+      if (from <= order.indexOf('cases')) s.approval = null;
       P.writeJson(P.ticketFile(r, id, 'state.json'), s);
+      for (const k of cleared) if (['api', 'ui'].includes(k)) fs.rmSync(P.ticketFile(r, id, `run-${k}.json`), { force: true });
     });
     P.print(statusLine(r, id));
   },
@@ -266,20 +311,18 @@ const cmds = {
   review({ rest: [id] }) {
     const r = root();
     const plan = planOf(r, P.checkTicket(id));
-    const c = cases.check(plan, id);
+    const c = runCheck(r, id, 'cases');
     if (c.errors.length) return report(`${id} cases`, c);
     P.print(cases.render(plan, ledger.read(r, id).issues));
-    P.print(`\nApproval: ${state.approvalOf(r, id).why}`);
+    const a = state.approvalOf(r, id);
+    P.print(`\nApproval: ${a.why}`);
+    if (a.ok) return;
+    if (plan.questions.length) P.print(`This list cannot be approved yet: ${plan.questions.length} question(s) are open.`);
+    else P.print(`To approve exactly this list, the user sends this as a message of their own, with nothing else in it:\n\n    approve ${id} ${state.codeOf(plan)}\n\nNo command records an approval.`);
   },
 
-  approve({ rest: [id], flags }) {
-    const r = root();
-    const plan = planOf(r, P.checkTicket(id));
-    const c = cases.check(plan, id);
-    if (c.errors.length) return report(`${id} cases`, c);
-    if (plan.questions.length) throw new Error(`${plan.questions.length} question(s) are still open. Answer them, update the cases and empty "questions"`);
-    const a = state.approve(r, id, plan, typeof flags.by === 'string' ? flags.by.trim() : '', typeof flags.note === 'string' ? flags.note : undefined);
-    P.print(`${id}: ${a.cases} cases approved by ${a.by}`);
+  approve() {
+    throw new Error('no command approves test cases. Run "kensho review <ticket>", show the user the whole list, and they approve it by sending the message it ends with');
   },
 
   select({ rest: [id, layer] }) {
@@ -295,14 +338,14 @@ const cmds = {
     const r = root();
     if (!['api', 'ui'].includes(layer) || !files.length) throw new Error('usage: kensho coverage <ticket> api|ui <test files...>');
     const list = cases.casesFor(planOf(r, P.checkTicket(id)), layer);
-    const { missing, unknown } = cases.uncovered(list, files.map((f) => fs.readFileSync(path.resolve(r, f), 'utf8')));
-    report(`${list.length} ${layer} cases covered`, {
-      errors: missing.map((n) => `TC-${n} has no test`),
-      warnings: unknown.map((n) => `TC-${n} is cited but is not one of the ${layer} cases of ${id}`),
+    const { missing, unknown } = cases.uncovered(list, files.map((f) => fs.readFileSync(path.resolve(r, f), 'utf8')), id);
+    report(`${list.length} ${layer} cases cited`, {
+      errors: missing.map((n) => `TC-${n} has no test. Cite it as "${id}:TC-${n}" in the test title`),
+      warnings: unknown.map((n) => `${id}:TC-${n} is cited but is not one of the ${layer} cases of ${id}`),
     });
   },
 
-  jira({ rest: [sub, id, ...args] }) {
+  jira({ rest: [sub, id, ...args], flags }) {
     const r = root();
     P.checkTicket(id);
     if (sub === 'show') return P.print(JSON.stringify(ledger.read(r, id), null, 2));
@@ -312,14 +355,12 @@ const cmds = {
     }
     const known = planOf(r, id).cases.map((c) => c.id);
     if (!args.length) throw new Error(`usage: kensho jira ${sub} <ticket> <case...>`);
-    if (sub === 'claim') {
+    if (sub === 'claim' || sub === 'add') {
       const a = state.approvalOf(r, id);
       if (!a.ok) throw new Error(`cannot post ${id}: ${a.why}`);
-      ledger.claim(r, id, args, known);
-    } else if (sub === 'add') {
-      for (const x of args) if (!known.includes(Number(x.split('=')[0]))) throw new Error(`there is no case ${x.split('=')[0]}`);
-      ledger.add(r, id, args);
-    } else if (sub === 'release') ledger.release(r, id, args);
+      const token = ledger[sub](r, id, args, known);
+      if (sub === 'claim') return P.print(`claim: ${args.join(', ')}\nThese cases are yours until you record or release them. To release one that Jira does not have: kensho jira release ${id} <case...> --token ${token}`);
+    } else if (sub === 'release') ledger.release(r, id, args, typeof flags.token === 'string' ? flags.token : '');
     else throw new Error('jira what? show, linked, claim, add or release');
     P.print(`${sub}: ${args.join(', ')}`);
   },

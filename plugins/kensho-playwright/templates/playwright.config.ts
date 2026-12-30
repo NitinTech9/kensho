@@ -1,9 +1,13 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 
-try {
-  process.loadEnvFile('.env');
-} catch {
-  // no .env file: use the environment as it is
+// Read .env by hand: process.loadEnvFile needs Node 20.12, and Playwright runs on 20.0.
+// Kensho sets BASE_URL and API_URL from .kensho/config.json, and what is already set wins.
+if (existsSync('.env')) {
+  for (const line of readFileSync('.env', 'utf8').split('\n')) {
+    const m = /^\s*([\w.]+)\s*=\s*(.*?)\s*$/.exec(line);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
 }
 
 const baseURL = process.env.BASE_URL || 'http://localhost:3000';
@@ -18,7 +22,7 @@ export default defineConfig({
   testDir: 'tests',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
-  retries: process.env.CI ? 1 : 0,
+  retries: 0,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     trace: 'retain-on-failure',

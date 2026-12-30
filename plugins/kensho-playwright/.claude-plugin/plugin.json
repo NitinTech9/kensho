@@ -1,8 +1,9 @@
 {
   "name": "kensho-playwright",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Kensho stack pack for Playwright + TypeScript: rules, linter, runner and starter files for UI and API tests.",
   "author": { "name": "Nitin Pathak" },
+  "license": "MIT",
   "keywords": ["qa", "testing", "playwright", "typescript"],
-  "dependencies": [{ "name": "kensho", "version": "^0.1.0" }]
+  "dependencies": [{ "name": "kensho", "version": "^0.2.0" }]
 }

@@ -6,15 +6,37 @@ const crypto = require('crypto');
 
 const TICKET_RE = /^[A-Z][A-Z0-9]{1,9}-\d+$/;
 
-/** Nearest folder at or above `from` that holds .kensho/config.json, or null. */
-function findRoot(from) {
-  let dir = path.resolve(from || process.env.CLAUDE_PROJECT_DIR || process.cwd());
+const has = (dir) => fs.existsSync(path.join(dir, '.kensho', 'config.json'));
+
+function above(from) {
+  let dir = path.resolve(from);
   for (;;) {
-    if (fs.existsSync(path.join(dir, '.kensho', 'config.json'))) return dir;
+    if (has(dir)) return dir;
     const up = path.dirname(dir);
     if (up === dir) return null;
     dir = up;
   }
+}
+
+/** A Kensho project up to two folders below `dir`: a session may start at the top of a monorepo. */
+function below(dir, depth = 2) {
+  let names = [];
+  try {
+    names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !/^(\.|node_modules$)/.test(e.name)).map((e) => path.join(dir, e.name)).sort();
+  } catch {
+    return null;
+  }
+  return names.find(has) || (depth > 1 ? names.map((d) => below(d, depth - 1)).find(Boolean) : null) || null;
+}
+
+/** The Kensho project for the first of these places that is in one, or the one below the session's folder. */
+function findRoot(...from) {
+  const starts = [...from, process.env.CLAUDE_PROJECT_DIR, process.cwd()].filter(Boolean);
+  for (const s of starts) {
+    const r = above(s);
+    if (r) return r;
+  }
+  return below(path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd()));
 }
 
 /** Parsed JSON, or null when the file is absent. A file that exists but does not parse throws. */
@@ -54,6 +76,27 @@ function loadConfig(root) {
   const base = readJson(path.join(root, '.kensho', 'config.json')) || {};
   return merge(base, readJson(path.join(root, '.kensho', 'config.local.json')) || {});
 }
+
+/** { config, problem }: as much of the config as can be read. The hooks must keep working with a broken file. */
+function loadConfigSafe(root) {
+  const read = (name) => {
+    try {
+      return { data: readJson(path.join(root, '.kensho', name)) || {} };
+    } catch (e) {
+      return { data: {}, problem: e.message };
+    }
+  };
+  const [a, b] = [read('config.json'), read('config.local.json')];
+  return { config: merge(a.data, b.data), problem: a.problem || b.problem || null };
+}
+
+/** The address the tests of a layer run against. A stack pack works it out the same way. */
+function targetOf(config, layer) {
+  const app = config.app || {};
+  return (layer === 'api' && app.apiUrl) || app.baseUrl || '';
+}
+
+const blockedHost = (config, text) => ((config.app || {}).blockedHosts || []).find((h) => h && String(text).toLowerCase().includes(String(h).toLowerCase()));
 
 function checkTicket(id) {
   if (!TICKET_RE.test(id || '')) throw new Error(`"${id || ''}" is not a ticket id (expected something like ABC-123)`);
@@ -115,4 +158,4 @@ function print(text, fd = 1) {
   }
 }
 
-module.exports = { TICKET_RE, findRoot, readJson, writeJson, loadConfig, checkTicket, ticketDir, ticketFile, listTickets, withLock, print };
+module.exports = { TICKET_RE, findRoot, readJson, writeJson, loadConfig, loadConfigSafe, targetOf, blockedHost, checkTicket, ticketDir, ticketFile, listTickets, withLock, print };
