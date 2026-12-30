@@ -1,4 +1,4 @@
-# Kensho (検証)
+# Kensho
 
 Kensho means "verification". It is a set of Claude Code plugins that take a ticket to reviewed test cases, and then to automated tests in your own framework. A person approves the test cases before anything is automated or posted.
 
