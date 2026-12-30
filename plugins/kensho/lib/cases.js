@@ -55,6 +55,8 @@ function check(plan, id, { root, config = {}, seen = [], flows } = {}) {
       else if (e.kind === 'source' && sourceProblem(e.ref, products)) errors.push(`${at}: evidence ${sourceProblem(e.ref, products)}`);
     }
     if (c.knownBug !== undefined && (typeof c.knownBug !== 'string' || !c.knownBug.trim())) errors.push(`${at}: knownBug must be the reason, in one line`);
+    // A known bug turns a red test green, so a person must have confirmed it first.
+    else if (c.knownBug && !ev.some((e) => e && e.kind === 'user-decision')) errors.push(`${at}: knownBug needs evidence of kind "user-decision": the user confirmed the bug and chose to keep the test as an expected failure. Until then leave knownBug out, report the bug as a finding, and let the test fail`);
     if (c.layer !== 'manual' && !c.given) errors.push(`${at}: "given" is missing (the data or state the test starts from)`);
     if (c.layer === 'api') {
       if (!ENDPOINT.test(c.endpoint || '')) errors.push(`${at}: endpoint must look like "POST /orders/{id}"`);

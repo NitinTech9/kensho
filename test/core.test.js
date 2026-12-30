@@ -210,6 +210,7 @@ test('review shows every field that is approved, and escapes table characters', 
   const x = plan();
   x.cases[0].text = 'Verify that a | b works.';
   x.cases[1].knownBug = 'DEMO-2: a shipped order can be cancelled';
+  x.cases[1].evidence.push({ kind: 'user-decision', ref: 'Sam confirmed DEMO-2' });
   x.cases[1].extends = 'tests/api/orders.spec.ts';
   p.put('cases.json', x);
   const { out } = p.run('review', T);
@@ -291,6 +292,9 @@ test('a known bug is proven by a test that fails as expected, and only when the 
   const p = project();
   const x = plan();
   x.cases[1].knownBug = 'DEMO-2: returns 409';
+  p.put('cases.json', x);
+  assert.match(p.run('check', T, 'cases').out, /knownBug needs evidence of kind "user-decision"/);
+  x.cases[1].evidence.push({ kind: 'user-decision', ref: 'Sam confirmed DEMO-2' });
   p.ready(x);
   p.approve();
   const rec = (status) => {
