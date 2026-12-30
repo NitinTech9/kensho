@@ -21,7 +21,7 @@ Otherwise:
 5. Write folders that exist only on this computer to `.kensho/config.local.json` as `{"productCode": {"paths": [...]}}`. Put the matching GitHub repos (`owner/name`) in `productCode.repos` in `config.json`, because those are shared.
    Claude Code also needs permission to read those folders. Offer to add them to `permissions.additionalDirectories` in `.claude/settings.local.json`, which stays on this computer. Without it the analysis cannot see the code. Kensho keeps them read only.
 6. For each stack pack, run `<pack> init`. It adds missing starter files and never overwrites one. Tell the user which commands it says to run, and offer to run them.
-7. Offer to add these to `permissions.allow` in `.claude/settings.json`, so the agents are not stopped at every step: `Bash(kensho:*)` and `Bash(<pack>:*)`. Add them only if the user agrees. Approving test cases still asks every time.
+7. Offer to add these to `permissions.allow` in `.claude/settings.json`, so the agents are not stopped at every step: `Bash(kensho:*)` and `Bash(<pack>:*)`. Add them only if the user agrees. This does not let anything approve test cases: only a message the user sends does that.
 8. Run `kensho doctor` and fix what it reports.
 
 Finish with what was created, what is still missing, and the next command: `/kensho:analyze <ticket>`.

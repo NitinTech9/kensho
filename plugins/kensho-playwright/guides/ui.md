@@ -19,7 +19,7 @@ Run it with `npx playwright test _explore --project=ui --reporter=line`. The sna
 
 ## 2. Where
 
-- Tests: `<paths.ui>/<feature>.spec.ts`. Extend the file that already covers the screen.
+- Tests: `<paths.ui>/<feature>.spec.ts`. Extend the file that already covers the screen. Every test names its case in the title as `<ticket>:TC-<id>`.
 - Page objects: `<paths.pages>/<Screen>Page.ts`, one per screen. Reuse one that exists.
 
 ```ts
@@ -47,7 +47,7 @@ export class OrdersPage {
 ```
 
 ```ts
-test('TC-1 a manager cancels an order before it ships', async ({ page, request }) => {
+test('ABC-123:TC-1 a manager cancels an order before it ships', async ({ page, request }) => {
   const created = await request.post('/api/orders', { data: { sku: 'BOOK-1', quantity: 1 } });
   const { id } = await created.json();
   const orders = new OrdersPage(page);
@@ -73,4 +73,5 @@ test('TC-1 a manager cancels an order before it ships', async ({ page, request }
 7. **Set up through the API, test through the screen.** Each test makes its own data and works in any order.
 8. **Roles:** sign in as that role with its own saved session. Check both that the allowed role can and that the other cannot.
 9. **No `if` around a check.** Make the test create the state it needs.
-10. **A case with `knownBug`:** write the correct check and put `test.fail(true, '<the reason>')` first in the test.
+10. **A case with `knownBug`:** write the correct check and put `test.fail(true, '<the reason>')` first in the test. `test.fail` on any other case is refused, and so is a skipped test.
+11. **No retries, no `force: true`, no `try`/`catch` around a check.** The run uses no retries, so a test that passes only sometimes is a failing test.

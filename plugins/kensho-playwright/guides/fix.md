@@ -15,4 +15,4 @@
 | `ECONNREFUSED` | the app is not running | start it, the test is fine |
 
 4. Change the cause, not the symptom. A longer timeout, a fixed wait, `force: true`, or a looser check hides the problem.
-5. For a flaky test, prove the fix: `npx playwright test <file> --repeat-each=10`.
+5. For a flaky test, prove the fix: `npx playwright test <file> --repeat-each=10`. Never add retries: `kensho-playwright run` uses none.

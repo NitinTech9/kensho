@@ -39,7 +39,7 @@ Then run `/kensho:setup`. It looks at your project, asks a few questions and cre
 | Command | What happens |
 |---|---|
 | `/kensho:analyze ABC-123` | Reads the ticket and the product code. Add `pr:42` to limit it to a pull request |
-| `/kensho:cases ABC-123` | Writes the test cases and shows you all of them to change or approve |
+| `/kensho:cases ABC-123` | Writes the test cases and shows you all of them to change or approve. You approve by sending the line it ends with, such as `approve ABC-123 3f9a1c2e` |
 | `/kensho:automate ABC-123 api` | Writes the API tests and runs them. Use `ui` for UI tests |
 | `/kensho:post ABC-123` | Optional: adds the approved cases to Jira without duplicates |
 | `/kensho:fix-test <file or error>` | Finds out why a test fails |
@@ -51,12 +51,15 @@ To try it without your own product, use the [demo app](examples/demo-app/README.
 
 ## What it will not do
 
-- **Approve its own work.** Only you can approve, and changing a case cancels the approval.
-- **Hide a bug.** When the product breaks an approved rule, the test stays red and you get a bug report.
-- **Claim a run that did not happen.** A step is done only when there is a green run of the current files covering every case.
+- **Approve its own work.** An approval is recorded only when you send `approve <ticket> <code>` as a message of your own. No command does it, so nothing Claude or an agent runs can. The code belongs to the exact list you were shown, with every field of every case, and any later change cancels the approval.
+- **Hide a bug.** When the product breaks an approved rule, the test stays red and you get a bug report. A test may be marked as an expected failure only for a case you approved as a known bug.
+- **Claim a run that did not happen.** A step is done only when the last run proved every approved case: a test that names the case as `<ticket>:TC-<id>` in its title ran and passed, against the address in the config, with no retries, after the approval, and no file it depends on has changed since. A skipped test or a comment proves nothing.
+- **Post to Jira twice,** or without an approval.
 - **Change product code,** read files that hold secrets, or run against an address in `app.blockedHosts`.
 
-These limits are hooks and checks in code, not only instructions. They catch mistakes. They are not a security boundary against someone trying to get around them.
+These limits are hooks and checks in code, not only instructions. The approval and the run records are signed with a key in `~/.config/kensho/key`, which Kensho creates on first use, so a record written by hand is not accepted. Because that key stays on your computer, an approval counts only there.
+
+Two kinds of limit, and they are not equally strong. The approval and the proof of a run hold however a command is phrased. The guard on shell commands (product code, secrets, blocked hosts) reads commands the way a careful person would and catches the ordinary ways to get it wrong, but a shell can always be made to do something it cannot see. Give Claude read-only access to product code where that matters. None of this is a security boundary against a person on the same computer.
 
 ## The `.kensho` folder
 
@@ -75,6 +78,6 @@ npm run validate    # check the plugin files
 claude --plugin-dir ./plugins/kensho --plugin-dir ./plugins/kensho-playwright
 ```
 
-To add a test tool, read [what a stack pack must provide](plugins/kensho/guides/packs.md) and copy `plugins/kensho-playwright`. A pack is one plugin with five commands. The core does not change.
+To add a test tool, read [what a stack pack must provide](plugins/kensho/guides/packs.md) and copy `plugins/kensho-playwright`. A pack is one plugin with five commands and a signed run record. The core does not change.
 
 Raise `version` in a plugin's `plugin.json` with every release. Teammates get an update only when that number changes.

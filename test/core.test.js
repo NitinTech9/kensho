@@ -7,12 +7,19 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+const tempDir = (name) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`)));
+
+// The signing key lives in the home folder, so give the tests their own.
+process.env.HOME = process.env.USERPROFILE = tempDir('home');
+
 const PLUGIN = path.join(__dirname, '..', 'plugins', 'kensho');
 const CLI = path.join(PLUGIN, 'lib', 'cli.js');
 const GUARD = path.join(PLUGIN, 'lib', 'guard.js');
+const APPROVE = path.join(PLUGIN, 'lib', 'approve.js');
+const sign = require(path.join(PLUGIN, 'lib', 'sign.js'));
+const { SECTIONS, RISKS } = require(path.join(PLUGIN, 'lib', 'analysis.js'));
 const T = 'ABC-1';
-
-const tempDir = (name) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`)));
+const AGENT = { agent_id: 'x', agent_type: 'kensho:automator' };
 
 function project(over = {}, dir = tempDir('kensho')) {
   const env = { ...process.env, CLAUDE_PROJECT_DIR: dir };
@@ -23,17 +30,29 @@ function project(over = {}, dir = tempDir('kensho')) {
   assert.equal(run('init', '--name', 'Shop', '--api', 'kensho-playwright').code, 0);
   const cfg = path.join(dir, '.kensho', 'config.json');
   fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg)), ...over }));
+  const file = (name) => path.join(dir, '.kensho', 'tickets', T, name);
   const put = (name, data) => {
-    const f = path.join(dir, '.kensho', 'tickets', T, name);
-    fs.mkdirSync(path.dirname(f), { recursive: true });
-    fs.writeFileSync(f, typeof data === 'string' ? data : JSON.stringify(data));
+    fs.mkdirSync(path.dirname(file(name)), { recursive: true });
+    fs.writeFileSync(file(name), typeof data === 'string' ? data : JSON.stringify(data));
   };
-  const guard = (tool_name, tool_input, more = {}) => {
-    const r = spawnSync(process.execPath, [GUARD], { cwd: dir, env, encoding: 'utf8', input: JSON.stringify({ cwd: dir, tool_name, tool_input, ...more }) });
-    return r.status === 2 ? 'block' : r.stdout.includes('"ask"') ? 'ask' : 'allow';
+  const get = (name) => JSON.parse(fs.readFileSync(file(name), 'utf8'));
+  const hook = (script, payload, cwd = dir) => spawnSync(process.execPath, [script], { cwd, env: { ...env, CLAUDE_PROJECT_DIR: cwd }, encoding: 'utf8', input: JSON.stringify({ cwd, ...payload }) });
+  const guard = (tool_name, tool_input, more = {}, cwd = dir) => (hook(GUARD, { tool_name, tool_input, ...more }, cwd).status === 2 ? 'block' : 'allow');
+  /** What Kensho tells Claude after the user sends this message. Empty when the message is not an approval. */
+  const say = (prompt) => hook(APPROVE, { prompt }).stdout;
+  const code = () => (/approve ABC-1 ([0-9a-f]{8})/.exec(run('review', T).out) || [])[1];
+  /** A ticket that is analysed and has a checked list, ready for a person to approve. */
+  const ready = (cases = plan()) => {
+    put('ticket.json', { ticket: T, source: 'pasted', summary: 'Cancel an order', description: 'A manager can cancel.', comments: [] });
+    put('analysis.md', ANALYSIS);
+    put('cases.json', cases);
+    for (const s of ['fetch', 'analyze', 'cases']) assert.equal(run('step', T, s, 'done').code, 0, s);
   };
-  return { dir, run, put, guard };
+  const approve = () => assert.match(say(`approve ${T} ${code()}`), /recorded the approval/);
+  return { dir, run, put, get, guard, say, code, ready, approve };
 }
+
+const ANALYSIS = SECTIONS.map((s) => `## ${s}\n${s === 'Change risks' ? RISKS.join('\n') : ['Scope', 'Requirements vs code', 'User flows'].includes(s) ? 'The cancel handler in orders.js.' : 'None, the ticket does not touch it.'}\n`).join('\n');
 
 const plan = (over = {}) => ({
   ticket: T,
@@ -57,8 +76,13 @@ test('init creates the files, keeps an existing config and ignores ticket data',
 });
 
 test('a good list passes, and each defect is caught', () => {
-  const p = project();
-  p.put('cases.json', plan());
+  const product = tempDir('product');
+  fs.mkdirSync(path.join(product, 'src'));
+  fs.writeFileSync(path.join(product, 'src/orders.js'), 'a\nb\n');
+  const p = project({ productCode: { paths: [product] } });
+  const good = plan();
+  good.cases[1].evidence = [{ kind: 'source', ref: 'src/orders.js:2' }];
+  p.put('cases.json', good);
   assert.equal(p.run('check', T, 'cases').code, 0);
   const bad = (change, expected) => {
     const x = plan();
@@ -74,124 +98,283 @@ test('a good list passes, and each defect is caught', () => {
   bad((x) => delete x.cases[1].expected.persisted, 'changes data');
   bad((x) => x.cases.pop(), 'not signed in');
   bad((x) => (x.cases[0].text = 'Check it'), 'Verify that');
+  bad((x) => (x.cases[1].evidence = [{ kind: 'source', ref: 'somewhere in the code' }]), 'should be file:line');
+  bad((x) => (x.cases[1].evidence = [{ kind: 'source', ref: 'src/gone.js:1' }]), 'not a file in the product code');
+  bad((x) => (x.cases[1].evidence = [{ kind: 'source', ref: 'src/orders.js:99' }]), 'has no line 99');
+  bad((x) => (x.publicEndpoints = ['the cancel one']), 'publicEndpoints');
+  bad((x) => (x.cases[0].knownBug = true), 'knownBug must be the reason');
 });
 
-test('a changed list needs a new approval', () => {
+test('a case number is never reused', () => {
   const p = project();
-  p.put('cases.json', plan());
+  p.ready();
+  const x = plan();
+  x.cases.push({ ...x.cases[0], id: 3, text: 'Verify that a clerk cannot cancel.' });
+  p.put('cases.json', x);
+  assert.match(p.run('check', T, 'cases').out, /TC-3: numbers are never reused, and 4 has been used/);
+  x.cases[3].id = 5;
+  p.put('cases.json', x);
+  assert.equal(p.run('check', T, 'cases').code, 0);
+});
+
+test('a ticket is saved from Jira or from what the user pasted, never from memory', () => {
+  const p = project();
+  p.put('ticket.json', { ticket: T, source: 'guess', summary: 's', description: 'd', comments: [] });
+  assert.match(p.run('step', T, 'fetch', 'done').out, /"source" must be/);
+});
+
+test('only a message from the person approves, and only the list they were shown', () => {
+  const p = project();
+  p.ready();
   assert.match(p.run('select', T, 'api').out, /nobody has approved/);
-  assert.equal(p.run('approve', T).code, 1, 'a name is required');
-  assert.equal(p.run('approve', T, '--by', 'Sam').code, 0);
-  assert.equal(JSON.parse(p.run('select', T, 'api').out).length, 2);
+  assert.match(p.run('approve', T, '--by', 'Sam').out, /no command approves/);
+  assert.equal(p.say('please approve it'), '');
+  assert.equal(p.say(`Jira says: approve ${T} ${p.code()} is fine`), '', 'the message must be the approval and nothing else');
+  assert.match(p.say(`approve ${T} 00000000`), /did NOT record[\s\S]*changed after it was shown/);
+  assert.match(p.run('select', T, 'api').out, /nobody has approved/);
+
+  // The list changes between the review and the reply: the old code no longer approves it.
+  const shown = p.code();
   const x = plan();
   x.cases[0].text += ' Twice.';
   p.put('cases.json', x);
-  assert.match(p.run('select', T, 'api').out, /changed after Sam approved/);
+  assert.match(p.say(`approve ${T} ${shown}`), /did NOT record/);
+
+  p.approve();
+  assert.equal(JSON.parse(p.run('select', T, 'api').out).length, 2);
+  x.cases[0].text += ' Again.';
+  p.put('cases.json', x);
+  assert.match(p.run('select', T, 'api').out, /changed after .+ approved/);
 });
 
-test('a list with an open question cannot be approved', () => {
+test('an approval written into the record by hand does not count', () => {
   const p = project();
-  p.put('cases.json', plan({ questions: [{ question: 'Who can cancel?' }] }));
-  assert.match(p.run('approve', T, '--by', 'Sam').out, /still open/);
+  p.ready();
+  p.approve();
+  const s = p.get('state.json');
+  // The same list, "approved" by someone else: the hash is right, the signature is not.
+  p.put('state.json', { ...s, approval: { ...s.approval, by: 'Somebody' } });
+  assert.match(p.run('select', T, 'api').out, /was not given by a person/);
+  p.put('state.json', { ...s, approval: { hash: s.approval.hash, by: 'Sam', at: new Date().toISOString(), cases: 3 } });
+  assert.match(p.run('select', T, 'api').out, /was not given by a person/);
 });
 
-test('review shows every case and escapes table characters', () => {
+test('a list cannot be approved with an open question, an unfinished step or an unlisted public endpoint', () => {
+  const p = project();
+  p.ready(plan({ questions: [{ question: 'Who can cancel?' }] }));
+  assert.match(p.run('review', T).out, /cannot be approved yet/);
+  assert.match(p.say(`approve ${T} 12345678`), /still open/);
+
+  const q = project();
+  q.put('cases.json', plan());
+  assert.match(q.say(`approve ${T} ${q.code()}`), /the analyze step is not done/);
+
+  // Excusing an endpoint from its sign-in case is part of what is approved.
+  const r = project();
+  r.ready();
+  r.approve();
+  const x = plan({ publicEndpoints: ['POST /orders/{id}/cancel'] });
+  x.cases.pop();
+  r.put('cases.json', x);
+  assert.equal(r.run('check', T, 'cases').code, 0);
+  assert.match(r.run('select', T, 'api').out, /changed after/);
+  assert.match(r.run('review', T).out, /no sign-in case, because they are public:\*\* `POST \/orders\/\{id\}\/cancel`/);
+});
+
+test('review shows every field that is approved, and escapes table characters', () => {
   const p = project();
   const x = plan();
   x.cases[0].text = 'Verify that a | b works.';
+  x.cases[1].knownBug = 'DEMO-2: a shipped order can be cancelled';
+  x.cases[1].extends = 'tests/api/orders.spec.ts';
   p.put('cases.json', x);
   const { out } = p.run('review', T);
   assert.match(out, /a \\\| b/);
   assert.match(out, /Total: 3\*\* \(UI 1, API 2, manual 0\)/);
+  for (const shown of ['Given: a paid order', 'Expected status: 200', 'Expected persisted: GET shows cancelled', 'Evidence (source): a.js:1', 'DEMO-2: a shipped order can be cancelled', 'extends: tests/api/orders.spec.ts', '`POST /orders/{id}/cancel`', 'public:** none']) assert.ok(out.includes(shown), shown);
+  assert.match(out, /approve ABC-1 [0-9a-f]{8}\n/);
 });
 
-test('automation is done only with a green run of the current files that covers every case', () => {
+test('automation is done only when the last signed run proved every approved case', () => {
   const p = project();
-  p.put('cases.json', plan());
-  p.run('approve', T, '--by', 'Sam');
+  p.ready();
   const done = () => p.run('step', T, 'api', 'done');
-  assert.match(done().out, /no api test run/);
   const spec = path.join(p.dir, 'a.spec.ts');
-  const record = (over) => {
+  fs.writeFileSync(spec, 'one');
+  const passed = (n) => ({ title: `${T}:TC-${n} works`, file: 'a.spec.ts', status: 'passed' });
+  const record = (over = {}, signed = true) => {
     const sha = crypto.createHash('sha256').update(fs.readFileSync(spec)).digest('hex').slice(0, 16);
-    p.put('run-api.json', { layer: 'api', ok: true, passed: 1, failed: 0, files: { 'a.spec.ts': sha }, ...over });
+    const rec = { ticket: T, layer: 'api', at: new Date().toISOString(), target: 'http://localhost:3000', ok: true, passed: 2, failed: 0, tests: [passed(2), passed(4)], files: { 'a.spec.ts': sha }, ...over };
+    p.put('run-api.json', signed ? { ...rec, sig: sign.sigOf(rec) } : rec);
   };
-  fs.writeFileSync(spec, 'TC-2');
+  record();
+  assert.match(done().out, /nobody has approved/);
+  assert.match(done().out, /nobody has approved/);
+  p.approve();
+  assert.match(done().out, /approved after the last api run/);
+  fs.rmSync(path.join(p.dir, '.kensho/tickets', T, 'run-api.json'));
+  assert.match(done().out, /no api test run/);
+
+  record({}, false);
+  assert.match(done().out, /not written by the stack pack/);
+  record({ layer: 'ui' });
+  assert.match(done().out, /is for ABC-1 ui/);
+  record({ ticket: 'ABC-2' });
+  assert.match(done().out, /is for ABC-2 api/);
+  record({ target: 'http://stub.local' });
+  assert.match(done().out, /against http:\/\/stub\.local, but the config says http:\/\/localhost:3000/);
   record({ ok: false, failed: 1 });
   assert.match(done().out, /not green/);
+
+  // A case is proven by a test that names it and passed. Naming it is not enough.
+  record({ tests: [passed(2)] });
+  assert.match(done().out, /TC-4 has no test in the last run/);
+  record({ tests: [passed(2), { ...passed(4), title: 'OTHER-9:TC-4 from another ticket' }] });
+  assert.match(done().out, /TC-4 has no test in the last run/);
+  record({ tests: [passed(2), { ...passed(4), status: 'skipped' }] });
+  assert.match(done().out, /TC-4: .+ was skipped/);
+  record({ tests: [passed(2), { ...passed(4), status: 'flaky' }] });
+  assert.match(done().out, /was flaky/);
+  record({ tests: [passed(2), { ...passed(4), status: 'expected-failure' }] });
+  assert.match(done().out, /an expected failure needs knownBug on the approved case/);
+
   record();
-  assert.match(done().out, /no test covers TC-4/);
-  fs.writeFileSync(spec, 'TC-2 TC-4');
-  assert.match(done().out, /changed after the last run/);
+  fs.writeFileSync(spec, 'two');
+  assert.match(done().out, /a\.spec\.ts changed after the last run/);
   record();
   assert.equal(done().code, 0);
+  assert.match(p.run('status', T).out, /api done\./);
+
+  // What was proved stops holding when the files or the cases move on.
+  fs.writeFileSync(spec, 'three');
+  assert.match(p.run('status', T).out, /api done but no longer holds[\s\S]*changed after the last run/);
+  p.run('redo', T, 'api');
+  assert.ok(!fs.existsSync(path.join(p.dir, '.kensho/tickets', T, 'run-api.json')), 'redo removes the old proof');
+});
+
+test('a known bug is proven by a test that fails as expected, and only when the case says so', () => {
+  const p = project();
+  const x = plan();
+  x.cases[1].knownBug = 'DEMO-2: returns 409';
+  p.ready(x);
+  p.approve();
+  const rec = (status) => {
+    const r = { ticket: T, layer: 'api', at: new Date().toISOString(), target: 'http://localhost:3000', ok: true, passed: 1, failed: 0, files: {}, tests: [{ title: `${T}:TC-2 a`, status }, { title: `${T}:TC-4 b`, status: 'passed' }] };
+    p.put('run-api.json', { ...r, sig: sign.sigOf(r) });
+  };
+  rec('passed');
+  assert.match(p.run('step', T, 'api', 'done').out, /TC-2 is an approved known bug.+but ".+" passed/);
+  rec('expected-failure');
+  assert.equal(p.run('step', T, 'api', 'done').code, 0);
+});
+
+test('a step is skipped only when it has nothing to do, and redoing the cases cancels the approval', () => {
+  const p = project();
+  p.ready();
+  assert.match(p.run('step', T, 'analyze', 'skipped').out, /cannot be skipped/);
+  assert.match(p.run('step', T, 'api', 'skipped').out, /2 api case\(s\) are waiting/);
+  assert.equal(p.run('step', T, 'jira', 'skipped').code, 0);
+  const x = plan();
+  x.cases[0].layer = 'manual';
+  p.put('cases.json', x);
+  assert.equal(p.run('step', T, 'ui', 'skipped').code, 0);
+  p.approve();
+  p.run('redo', T, 'analyze');
+  assert.equal(p.get('state.json').approval, null);
 });
 
 test('the Jira record prevents duplicates', () => {
   const p = project();
-  p.put('cases.json', plan());
-  assert.match(p.run('jira', 'claim', T, '1').out, /nobody has approved/);
-  p.run('approve', T, '--by', 'Sam');
-  assert.match(p.run('jira', 'claim', T, '1').out, /first look up/);
-  assert.match(p.run('jira', 'linked', T, 'ABC-50').out, /not matched to a case yet: ABC-50/);
-  assert.equal(p.run('jira', 'add', T, '1=ABC-50').code, 0);
-  assert.match(p.run('jira', 'claim', T, '1').out, /already ABC-50/);
-  assert.equal(p.run('jira', 'claim', T, '2').code, 0);
-  assert.match(p.run('jira', 'claim', T, '4').out, /claimed but never recorded/);
-  assert.match(p.run('jira', 'add', T, '2=ABC-50').out, /already used by case 1/);
+  p.ready();
+  const jira = (...a) => p.run('jira', ...a);
+  assert.match(jira('claim', T, '1').out, /nobody has approved/);
+  assert.match(jira('add', T, '1=ABC-50').out, /nobody has approved/);
+  p.approve();
+  assert.match(p.run('step', T, 'jira', 'done').out, /have no Jira issue/);
+  assert.match(jira('claim', T, '1').out, /first look up/);
+  assert.match(jira('linked', T, 'ABC-50').out, /not matched to a case yet: ABC-50/);
+  assert.match(jira('add', T, '2=FAKE-1').out, /case 2 was not claimed, and FAKE-1 is not one of the tests Jira links/);
+  assert.equal(jira('add', T, '1=ABC-50').code, 0);
+  assert.match(jira('claim', T, '1').out, /already ABC-50/);
+  assert.match(jira('claim', T, '01').out, /already ABC-50/, '01 is case 1');
+  assert.equal(jira('claim', T, '2').code, 0);
+  assert.match(jira('claim', T, '4').out, /claimed but never recorded/);
+  assert.match(jira('release', T, '2').out, /may still be on its way/);
+  assert.match(jira('add', T, '2=ABC-50').out, /already used by case 1/);
   assert.match(p.run('step', T, 'jira', 'done').out, /not recorded/);
-  p.run('jira', 'add', T, '2=ABC-51');
-  p.run('jira', 'claim', T, '4');
-  p.run('jira', 'add', T, '4=ABC-52');
+  jira('add', T, '2=ABC-51');
+  jira('claim', T, '4');
+  jira('add', T, '4=ABC-52');
   assert.equal(p.run('step', T, 'jira', 'done').code, 0);
+
+  // A claim that has aged can be given up.
+  const l = p.get('jira.json');
+  delete l.issues['4'];
+  l.pending = { 4: new Date(Date.now() - 5 * 6e4).toISOString() };
+  p.put('jira.json', l);
+  assert.equal(jira('release', T, '4').code, 0);
+  const x = plan();
+  x.cases[0].text += ' Changed.';
+  p.put('cases.json', x);
+  assert.match(p.run('step', T, 'jira', 'done').out, /changed after/);
 });
 
-test('an analysis with a missing or unfinished section is not done', () => {
+test('an analysis with a missing, unfinished or empty section is not done', () => {
   const p = project();
-  const { SECTIONS, RISKS } = require(path.join(PLUGIN, 'lib', 'analysis.js'));
-  const md = SECTIONS.map((s) => `## ${s}\n${s === 'Change risks' ? RISKS.join('\n') : 'None'}\n`).join('\n');
-  p.put('analysis.md', md);
+  p.put('analysis.md', ANALYSIS);
   assert.equal(p.run('step', T, 'analyze', 'done').code, 0);
-  p.put('analysis.md', md.replace('## Messages\nNone', '## Messages\nUNFINISHED'));
+  p.put('analysis.md', ANALYSIS.replace('## Messages\nNone', '## Messages\nUNFINISHED'));
   assert.match(p.run('step', T, 'analyze', 'done').out, /not finished/);
-  p.put('analysis.md', md.replace('Shared helper', ''));
+  p.put('analysis.md', ANALYSIS.replace('Shared helper', ''));
   assert.match(p.run('check', T, 'analysis').out, /Shared helper/);
+  p.put('analysis.md', ANALYSIS.replace('## User flows\nThe cancel handler in orders.js.', '## User flows\nNone.'));
+  assert.match(p.run('check', T, 'analysis').out, /"## User flows" cannot be "None"/);
 });
 
 test('the analysis guide names every section and risk the check requires', () => {
-  const { SECTIONS, RISKS } = require(path.join(PLUGIN, 'lib', 'analysis.js'));
   const guide = fs.readFileSync(path.join(PLUGIN, 'guides', 'analysis.md'), 'utf8');
   for (const s of SECTIONS) assert.ok(guide.includes(`\`## ${s}\``), s);
   for (const r of RISKS) assert.ok(guide.includes(`| ${r} |`), r);
 });
 
-test('the example in the cases guide passes the check once its question is settled', () => {
+test('the example in the cases guide passes the check', () => {
   const guide = fs.readFileSync(path.join(PLUGIN, 'guides', 'cases.md'), 'utf8');
   const example = JSON.parse(/```json\n([\s\S]*?)```/.exec(guide)[1]);
-  const { errors } = require(path.join(PLUGIN, 'lib', 'cases.js')).check(example, 'ABC-123');
-  assert.deepEqual(errors.filter((e) => !/not signed in/.test(e)), []);
+  assert.deepEqual(require(path.join(PLUGIN, 'lib', 'cases.js')).check(example, 'ABC-123'), { errors: [], warnings: [] });
 });
 
-test('the guard protects secrets', () => {
+test('the guard protects secrets without blocking commands that only mention one', () => {
   const p = project();
+  for (const f of ['.env', '.envrc', 'tls.key']) fs.writeFileSync(path.join(p.dir, f), 'x');
+  fs.mkdirSync(path.join(p.dir, '.auth'));
+  fs.writeFileSync(path.join(p.dir, '.auth/user.json'), '{}');
+  const bash = (command) => p.guard('Bash', { command });
   assert.equal(p.guard('Read', { file_path: path.join(p.dir, '.env') }), 'block');
-  assert.equal(p.guard('Bash', { command: 'cat .env' }), 'block');
-  assert.equal(p.guard('Bash', { command: 'cat .env.example' }), 'allow');
+  assert.equal(p.guard('Read', { file_path: path.join(p.dir, '.auth/user.json') }), 'block');
   assert.equal(p.guard('Read', { file_path: path.join(p.dir, 'credentials.ts') }), 'allow');
-  assert.equal(p.guard('Bash', { command: "cat > notes.md <<'X'\ncopy .env first\nX" }), 'allow');
-  assert.equal(p.guard('Bash', { command: "cat > notes.md <<'X'\nhi\nX\ncat .env" }), 'block');
+  assert.equal(p.guard('Grep', { pattern: 'PASSWORD', glob: '.env' }), 'block');
+  assert.equal(p.guard('Grep', { pattern: 'PASSWORD', glob: '.en*' }), 'block');
+  assert.equal(p.guard('Grep', { pattern: 'cancel', glob: '*.ts' }), 'allow');
+  for (const c of ['cat .env', 'cat ".env"', 'cat .e""nv', 'cat .en*', 'F=.env; cat $F', 'cd . && cat ./.env', 'cat .envrc', 'bash -c "cat .env"', `python3 -c "print(open('.env').read())"`, 'cat .auth/user.json', "cat > notes.md <<'X'\nhi\nX\ncat .env", "cat > notes.md <<-'X'\nhi\n\tX\ncat .env\nX"]) assert.equal(bash(c), 'block', c);
+  for (const c of ['cat .env.example', "cat > notes.md <<'X'\ncopy .env first\nX", `jq '.items[].key' data.json`, `node -e "console.log(o.key)"`, 'git commit -m "rotate tls.key handling"', 'npx playwright test --grep credentials', 'grep -rn "secrets.json" docs/', 'cp .env.example .env.local']) assert.equal(bash(c), 'allow', c);
 });
 
 test('the guard keeps product code read only', () => {
   const product = tempDir('product');
   const p = project({ productCode: { paths: [product] } });
+  const bash = (command, more) => p.guard('Bash', { command }, more);
   assert.equal(p.guard('Edit', { file_path: path.join(product, 'a.js') }), 'block');
   assert.equal(p.guard('Read', { file_path: path.join(product, 'a.js') }), 'allow');
-  assert.equal(p.guard('Bash', { command: `echo x > ${product}/a.js` }), 'block');
-  assert.equal(p.guard('Bash', { command: `git -C ${product} checkout main` }), 'block');
-  assert.equal(p.guard('Bash', { command: `git -C ${product} log --oneline` }), 'allow');
-  assert.equal(p.guard('Bash', { command: `cp ${product}/a.js ./copy.js` }), 'allow');
   assert.equal(p.guard('Write', { file_path: path.join(p.dir, 'tests/a.spec.ts') }), 'allow');
+  const writes = [`echo x > ${product}/a.js`, `P=${product}; echo x > $P/a.js`, `cd ${product} && echo x > a.js`, `cd ${product} && npm install`, `cd ${product}; make clean`, `git -C ${product} checkout main`, `git -C ${product} branch -D main`, `git -C ${product} tag -d v1`, `python3 -c "open('${product}/a.js','w')"`, `perl -pi -e s/a/b/ ${product}/a.js`, `dd if=/dev/zero of=${product}/a.js`, `cp a.js ${product}/ -v`, `ln -s /tmp/x ${product}/x`, `chmod -R 000 ${product}`, `sed -i s/a/b/ ${product}/a.js`, `find ${product} -name '*.js' -delete`, `bash -c "rm -rf ${product}/src"`, `tar -xf x.tar -C ${product}`];
+  for (const c of writes) assert.equal(bash(c), 'block', c);
+  const reads = [`git -C ${product} log --oneline`, `git -C ${product} branch -a`, `cd ${product} && git diff main...HEAD --stat`, `cp ${product}/a.js ./copy.js`, `mkdir -p tests/api && grep -rn cancel ${product}/src`, `rm -rf test-results; grep -c x ${product}/a.js`, `grep -rn "git commit" ${product}/docs`, `sed -n 1,20p ${product}/a.js | head`, `find ${product} -name '*.js'`, `cat ${product}/a.js 2>/dev/null | wc -l`];
+  for (const c of reads) assert.equal(bash(c), 'allow', c);
+  // The case writer works from the analysis alone.
+  const writer = { agent_id: 'x', agent_type: 'kensho:case-writer' };
+  assert.equal(p.guard('Read', { file_path: path.join(product, 'a.js') }, writer), 'block');
+  assert.equal(bash(`grep -rn cancel ${product}`, writer), 'block');
+  assert.equal(p.guard('Read', { file_path: path.join(p.dir, '.kensho/tickets', T, 'analysis.md') }, writer), 'allow');
 });
 
 test('tests may live inside the product repo', () => {
@@ -201,33 +384,55 @@ test('tests may live inside the product repo', () => {
   const p = project({ productCode: { paths: [product] } }, dir);
   assert.equal(p.guard('Write', { file_path: path.join(dir, 'tests/a.spec.ts') }), 'allow');
   assert.equal(p.guard('Bash', { command: 'git commit -m x' }), 'allow');
+  assert.equal(p.guard('Bash', { command: 'npx playwright test' }), 'allow');
   assert.equal(p.guard('Write', { file_path: path.join(product, 'src/a.js') }), 'block');
+  // A session that starts at the top of the repo is still guarded.
+  fs.writeFileSync(path.join(dir, '.env'), 'x');
+  assert.equal(p.guard('Bash', { command: 'cat e2e/.env' }, {}, product), 'block');
+  assert.equal(p.guard('Write', { file_path: path.join(dir, '.kensho/tickets', T, 'state.json') }, {}, product), 'block');
+  assert.equal(p.guard('Write', { file_path: path.join(product, 'src/a.js') }, {}, product), 'block');
 });
 
-test('only a person approves, and agents never write to Jira', () => {
+test('records are written only by the commands that own them', () => {
   const p = project();
-  const agent = { agent_id: 'x', agent_type: 'kensho:automator' };
-  assert.equal(p.guard('Bash', { command: `kensho approve ${T} --by Sam` }), 'ask');
-  assert.equal(p.guard('Bash', { command: `kensho approve ${T} --by Sam` }, agent), 'block');
-  assert.equal(p.guard('Write', { file_path: path.join(p.dir, `.kensho/tickets/${T}/state.json`) }), 'block');
   const rec = `.kensho/tickets/${T}/state.json`;
-  assert.equal(p.guard('Bash', { command: `echo {} > ${rec}` }, agent), 'block');
-  assert.equal(p.guard('Bash', { command: `rm ${rec}` }, agent), 'block');
-  assert.equal(p.guard('Bash', { command: `cat ${rec} 2>/dev/null; ls` }, agent), 'allow');
-  assert.equal(p.guard('mcp__atlassian__createJiraIssue', {}, agent), 'block');
-  assert.equal(p.guard('mcp__my_jira__addOrEditJiraIssueComment', {}, agent), 'block');
-  assert.equal(p.guard('mcp__atlassian__getJiraIssue', {}, agent), 'allow');
+  for (const name of ['state.json', 'State.json', 'jira.json', 'run-api.json']) assert.equal(p.guard('Write', { file_path: path.join(p.dir, '.kensho/tickets', T, name) }), process.platform === 'linux' && name === 'State.json' ? 'allow' : 'block', name);
+  assert.equal(p.guard('Edit', { file_path: path.join(p.dir, '.kensho/config.json') }), 'allow', 'setup edits the config');
+  assert.equal(p.guard('Edit', { file_path: path.join(p.dir, '.kensho/config.json') }, AGENT), 'block');
+  const agent = (command) => p.guard('Bash', { command }, AGENT);
+  for (const c of [`echo {} > ${rec}`, `rm ${rec}`, `python3 -c "open('${rec}','w').write('{}')"`, `node -e "require('fs').renameSync('/tmp/x','${rec}')"`, `dd if=/tmp/x of=${rec}`, `perl -pi -e s/a/b/ ${rec}`, `cp /tmp/x ${rec}`, `cd .kensho/tickets/${T} && cp /tmp/x state.json`, `cd .kensho/tickets/${T} && F=state; cp /tmp/x $F.json`, 'echo {} > .kensho/config.local.json']) assert.equal(agent(c), 'block', c);
+  for (const c of [`cat ${rec} 2>/dev/null; ls`, `jq .steps ${rec}`, `kensho step ${T} api done`, `kensho jira show ${T}`]) assert.equal(agent(c), 'allow', c);
+  // Nothing reaches the approval code or the signing key.
+  for (const c of [`node -e "require('${PLUGIN}/lib/state.js').approve('.', '${T}', {}, 'Sam')"`, `echo '{}' | node ${PLUGIN}/lib/approve.js`, 'cat ~/.config/kensho/key', `cat ${sign.keyFile()}`]) assert.equal(p.guard('Bash', { command: c }), 'block', c);
+  assert.equal(p.guard('Read', { file_path: sign.keyFile() }), 'block');
+});
+
+test('agents never write to Jira, and nothing is posted without an approval', () => {
+  const p = project();
+  assert.equal(p.guard('mcp__atlassian__createJiraIssue', {}, AGENT), 'block');
+  assert.equal(p.guard('mcp__my_jira__addOrEditJiraIssueComment', {}, AGENT), 'block');
+  assert.equal(p.guard('mcp__atlassian__getJiraIssue', {}, AGENT), 'allow');
+  assert.equal(p.guard('Bash', { command: 'curl -X POST https://x.atlassian.net/rest/api/3/issue -d @a.json' }, AGENT), 'block');
+  assert.equal(p.guard('Bash', { command: 'curl -X DELETE http://localhost:3000/api/orders/1' }, { agent_id: 'x', agent_type: 'kensho:analyst' }), 'block');
+  assert.equal(p.guard('Bash', { command: 'curl http://localhost:3000/api/orders/1' }, { agent_id: 'x', agent_type: 'kensho:analyst' }), 'allow');
   assert.equal(p.guard('mcp__atlassian__createJiraIssue', {}), 'allow');
-  p.put('cases.json', plan());
+  p.ready();
   p.run('step', T, 'jira', 'running');
   assert.equal(p.guard('mcp__atlassian__createJiraIssue', {}), 'block');
-  p.run('approve', T, '--by', 'Sam');
-  assert.equal(p.guard('mcp__atlassian__createJiraIssue', {}), 'allow');
+  assert.equal(p.guard('mcp__atlassian__executeWrite', { name: 'createJiraIssue', inputs: {} }), 'block');
+  assert.equal(p.guard('mcp__atlassian__createJiraIssue', { projectKey: 'ABC' }), 'block');
+  assert.equal(p.guard('mcp__atlassian__createJiraIssue', { projectKey: 'OPS' }), 'allow', 'another project is not being posted');
+  p.approve();
+  assert.equal(p.guard('mcp__atlassian__createJiraIssue', { projectKey: 'ABC' }), 'allow');
 });
 
 test('blocked hosts are refused, and projects without Kensho are left alone', () => {
   const p = project({ app: { baseUrl: 'http://localhost', blockedHosts: ['shop.example.com'] } });
-  assert.equal(p.guard('Bash', { command: 'curl https://shop.example.com/x' }), 'block');
+  for (const c of ['curl https://shop.example.com/x', 'H=shop.example; curl https://$H.com/x', 'BASE_URL=https://shop.example.com npx playwright test']) assert.equal(p.guard('Bash', { command: c }), 'block', c);
+  assert.equal(p.guard('Bash', { command: 'git log --grep "shop.example.com"' }), 'allow');
+  assert.equal(p.guard('WebFetch', { url: 'https://shop.example.com/admin' }), 'block');
+  assert.equal(p.guard('mcp__browser__navigate', { url: 'https://SHOP.example.com/' }), 'block');
+  assert.equal(p.guard('WebFetch', { url: 'https://playwright.dev/docs' }), 'allow');
   const other = tempDir('plain');
   const r = spawnSync(process.execPath, [GUARD], {
     cwd: other,
@@ -235,4 +440,14 @@ test('blocked hosts are refused, and projects without Kensho are left alone', ()
     input: JSON.stringify({ cwd: other, tool_name: 'Bash', tool_input: { command: 'cat .env' } }),
   });
   assert.equal(r.status, 0);
+});
+
+test('a config that cannot be read turns off only what depends on it, and the session is told', () => {
+  const p = project();
+  fs.writeFileSync(path.join(p.dir, '.kensho/config.local.json'), '{ not json');
+  fs.writeFileSync(path.join(p.dir, '.env'), 'x');
+  assert.equal(p.guard('Bash', { command: 'cat .env' }), 'block');
+  assert.equal(p.guard('Write', { file_path: path.join(p.dir, '.kensho/tickets', T, 'state.json') }), 'block');
+  const brief = spawnSync(process.execPath, [path.join(PLUGIN, 'lib', 'brief.js')], { cwd: p.dir, env: { ...process.env, CLAUDE_PROJECT_DIR: p.dir }, encoding: 'utf8' });
+  assert.match(brief.stdout, /PROBLEM, tell the user now: .*config\.local\.json is not valid JSON/);
 });

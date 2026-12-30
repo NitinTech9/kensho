@@ -1,6 +1,6 @@
 {
   "name": "kensho",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Turns a ticket into reviewed test cases and automated tests. A person approves the cases before anything is posted or automated.",
   "author": { "name": "Nitin Pathak" },
   "keywords": ["qa", "testing", "automation", "jira", "test-cases"]

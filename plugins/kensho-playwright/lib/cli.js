@@ -3,11 +3,10 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { createRequire } = require('module');
 const { lint } = require('./lint.js');
-const { root, config, print } = require('./project.js');
+const { root, config, hash16, writeSigned, print } = require('./project.js');
 
 const PLUGIN = path.resolve(__dirname, '..');
 const LAYERS = ['api', 'ui'];
@@ -33,26 +32,57 @@ function playwright(r) {
 const nodeMajor = () => Number(process.versions.node.split('.')[0]);
 const neededNode = (pw) => Number(((pw && pw.engines && pw.engines.node) || '').replace(/\D*(\d+).*/, '$1')) || 20;
 
-/** Where the tests will point, and the blocked host it matches, if any. */
+/** Where the tests will point (as the core works it out too), and the blocked host it matches, if any. */
 function target(r) {
   const app = config(r).app || {};
-  const base = process.env.BASE_URL || app.baseUrl;
-  const api = process.env.API_URL || app.apiUrl || base;
+  // Only the config decides: an address from the environment would make a run prove something about another system.
+  const base = app.baseUrl || '';
+  const api = app.apiUrl || base;
   const blocked = (app.blockedHosts || []).find((h) => h && [base, api].some((u) => String(u).toLowerCase().includes(String(h).toLowerCase())));
   return { base, api, blocked };
 }
 
 const isSpec = (f) => /\.(spec|test)\.[cm]?[jt]sx?$/.test(f);
+const CONFIGS = ['ts', 'js', 'mts', 'mjs'].map((e) => `playwright.config.${e}`);
+const blockedHosts = (r) => (config(r).app || {}).blockedHosts || [];
+
+/** The named tests and every project file they import, directly or not. A change to any of them changes what a run proved. */
+function withImports(r, rel) {
+  const seen = new Set();
+  const visit = (f) => {
+    if (seen.has(f)) return;
+    seen.add(f);
+    for (const m of fs.readFileSync(path.join(r, f), 'utf8').matchAll(/(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(?\s*)(['"])(\.{1,2}\/[^'"\n]+)\1/g)) {
+      const base = path.resolve(r, path.dirname(f), m[2]);
+      const hit = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '/index.ts', '/index.js'].map((e) => base + e).find((p) => fs.existsSync(p) && fs.statSync(p).isFile());
+      const to = hit ? path.relative(r, hit).split(path.sep).join('/') : '..';
+      if (!to.startsWith('..') && /\.[cm]?[jt]sx?$/.test(to)) visit(to);
+    }
+  };
+  rel.forEach(visit);
+  return [...seen].sort();
+}
+
+/** Print what lint finds in these files, and return the number of errors. */
+function lintAll(base, files, blocked) {
+  let errors = 0;
+  for (const f of files) {
+    for (const x of lint(fs.readFileSync(path.resolve(base, f), 'utf8'), { spec: isSpec(f), blocked })) {
+      if (x.level === 'error') errors++;
+      print(`${f}:${x.line} ${x.level} [${x.rule}] ${x.message}`);
+    }
+  }
+  return errors;
+}
 
 const cmds = {
   doctor() {
     const r = root();
     const pw = playwright(r);
-    const configs = ['ts', 'js', 'mts', 'mjs'].map((e) => `playwright.config.${e}`);
     const checks = [
       [Boolean(pw), pw ? `Playwright ${pw.version}` : 'Playwright is not installed. Run: npm install -D @playwright/test && npx playwright install chromium'],
       [nodeMajor() >= neededNode(pw), `Node ${process.versions.node} (Playwright needs ${neededNode(pw)} or later)`],
-      [configs.some((f) => fs.existsSync(path.join(r, f))), 'playwright.config file (kensho-playwright init creates one)'],
+      [CONFIGS.some((f) => fs.existsSync(path.join(r, f))), 'playwright.config file (kensho-playwright init creates one)'],
     ];
     for (const [ok, text] of checks) print(`${ok ? 'ok     ' : 'PROBLEM'} ${text}`);
     if (checks.some(([ok]) => !ok)) process.exit(1);
@@ -62,7 +92,7 @@ const cmds = {
     const r = root();
     const from = path.join(PLUGIN, 'templates');
     const t = target(r);
-    const hasConfig = ['ts', 'js', 'mts', 'mjs'].some((e) => fs.existsSync(path.join(r, `playwright.config.${e}`)));
+    const hasConfig = CONFIGS.some((f) => fs.existsSync(path.join(r, f)));
     if (hasConfig) print('This project already has a Playwright config, so no starter files were added.');
     else {
       for (const f of ['playwright.config.ts', 'env.example', 'tests/auth.setup.ts', 'tests/support/fixtures.ts']) {
@@ -83,7 +113,7 @@ const cmds = {
     }
     if (!fs.existsSync(path.join(r, 'package.json'))) print('next: npm init -y');
     if (!playwright(r)) print('next: npm install -D @playwright/test && npx playwright install chromium');
-    print('next: copy the example environment file to .env and fill in a test user, if the app has sign-in');
+    print('next: if the app has sign-in, the user copies the example environment file to .env and fills in a test user themselves');
   },
 
   guide([name]) {
@@ -93,13 +123,7 @@ const cmds = {
 
   lint(files) {
     if (!files.length) throw new Error('usage: kensho-playwright lint <files...>');
-    let errors = 0;
-    for (const f of files) {
-      for (const x of lint(fs.readFileSync(f, 'utf8'), { spec: isSpec(f) })) {
-        if (x.level === 'error') errors++;
-        print(`${f}:${x.line} ${x.level} [${x.rule}] ${x.message}`);
-      }
-    }
+    const errors = lintAll(process.cwd(), files, blockedHosts(root()));
     if (errors) throw new Error(`${errors} error(s) to fix`);
     print(`ok: ${files.length} file(s) checked`);
   },
@@ -108,21 +132,28 @@ const cmds = {
     const r = root();
     const { ticket, layer } = flags;
     if (!/^[A-Z][A-Z0-9]{1,9}-\d+$/.test(ticket || '') || !LAYERS.includes(layer) || !files.length) throw new Error('usage: kensho-playwright run --ticket <ID> --layer api|ui <files...>');
+    if (!fs.existsSync(path.join(r, '.kensho', 'tickets', ticket, 'cases.json'))) throw new Error(`${ticket} has no test cases, so a run would prove nothing. Run /kensho:cases ${ticket}`);
     const pw = playwright(r);
     if (!pw) throw new Error('Playwright is not installed. Run: kensho-playwright doctor');
     if (nodeMajor() < neededNode(pw)) throw new Error(`Playwright ${pw.version} needs Node ${neededNode(pw)} or later, this is ${process.versions.node}`);
     const t = target(r);
     if (t.blocked) throw new Error(`${t.blocked} is listed in app.blockedHosts, so nothing was run`);
+    for (const k of ['BASE_URL', 'API_URL']) if (process.env[k] && process.env[k] !== (k === 'API_URL' ? t.api : t.base)) print(`note: ${k} in the environment is ignored. The address comes from app in .kensho/config.json (config.local.json for this computer only)`);
     const rel = files.map((f) => path.relative(r, path.resolve(f)).split(path.sep).join('/'));
     for (const f of rel) if (f.startsWith('..') || !fs.existsSync(path.join(r, f))) throw new Error(`${f} is not a file in this project`);
 
+    // A file that breaks a rule can pass without proving anything, so it is not run at all.
+    const code = withImports(r, rel);
+    const errors = lintAll(r, code, blockedHosts(r));
+    if (errors) throw new Error(`${errors} lint error(s) to fix first. Nothing was run`);
+
     const out = path.join(os.tmpdir(), `kensho-${process.pid}-${Date.now()}.json`);
     const filters = rel.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    const p = spawnSync(process.execPath, [pw.cli, 'test', ...filters, '--reporter=json'], {
+    const p = spawnSync(process.execPath, [pw.cli, 'test', ...filters, '--reporter=json', '--retries=0', '--forbid-only'], {
       cwd: r,
       encoding: 'utf8',
       maxBuffer: 1 << 28,
-      env: { ...process.env, BASE_URL: t.base || '', API_URL: t.api || '', PLAYWRIGHT_JSON_OUTPUT_FILE: out },
+      env: { ...process.env, BASE_URL: t.base, API_URL: t.api, PLAYWRIGHT_JSON_OUTPUT_FILE: out },
     });
     let report = null;
     try {
@@ -133,13 +164,18 @@ const cmds = {
     fs.rmSync(out, { force: true });
     const rec = summarise(report, rel, r);
     if (!report) rec.failures.push({ test: 'the run did not start', file: '', error: tidy(`${p.stderr}\n${p.stdout}`) });
-    rec.ok = Boolean(report) && p.status === 0 && rec.failed === 0 && rec.passed > 0;
-    const files16 = Object.fromEntries(rel.map((f) => [f, crypto.createHash('sha256').update(fs.readFileSync(path.join(r, f))).digest('hex').slice(0, 16)]));
-    const file = path.join(r, '.kensho', 'tickets', ticket, `run-${layer}.json`);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, `${JSON.stringify({ layer, at: new Date().toISOString(), target: layer === 'api' ? t.api : t.base, ...rec, files: files16 }, null, 2)}\n`);
+    rec.ok = Boolean(report) && p.status === 0 && rec.failed === 0 && rec.flaky === 0 && rec.passed + rec.expectedFailures > 0;
+    const hashed = [...code, ...CONFIGS.filter((f) => fs.existsSync(path.join(r, f)))];
+    writeSigned(path.join(r, '.kensho', 'tickets', ticket, `run-${layer}.json`), {
+      ticket,
+      layer,
+      at: new Date().toISOString(),
+      target: layer === 'api' ? t.api : t.base,
+      ...rec,
+      files: Object.fromEntries(hashed.map((f) => [f, hash16(path.join(r, f))])),
+    });
 
-    print(`${rec.passed} passed, ${rec.failed} failed, ${rec.flaky} flaky, ${rec.skipped} skipped`);
+    print(`${rec.passed} passed, ${rec.failed} failed, ${rec.expectedFailures} failed as expected (known bugs), ${rec.skipped} skipped`);
     for (const f of rec.failures) print(`\nFAILED ${f.test}\n  ${f.file}\n  ${f.error.split('\n').join('\n  ')}`);
     if (!rec.ok) throw new Error(rec.failures.length ? 'the run is not green' : 'no test passed, so this run proves nothing');
   },
@@ -148,24 +184,24 @@ const cmds = {
 // eslint-disable-next-line no-control-regex
 const tidy = (s) => String(s || '').replace(/\u001b\[[0-9;]*m/g, '').trim().split('\n').slice(0, 25).join('\n');
 
-/** Counts for the named files. Sign-in and other setup tests only count when they fail. */
+/** Counts and one result per test for the named files. Sign-in and other setup tests only count when they fail. */
 function summarise(report, rel, r) {
-  const rec = { ok: false, passed: 0, failed: 0, flaky: 0, skipped: 0, failures: [] };
+  const rec = { ok: false, passed: 0, failed: 0, flaky: 0, skipped: 0, expectedFailures: 0, failures: [], tests: [] };
   if (!report) return rec;
   const base = (report.config && report.config.rootDir) || r;
+  const count = { passed: 'passed', failed: 'failed', flaky: 'flaky', skipped: 'skipped', 'expected-failure': 'expectedFailures' };
   const visit = (suite, trail) => {
     for (const spec of suite.specs || []) {
       const file = path.relative(fs.realpathSync(r), path.resolve(base, spec.file)).split(path.sep).join('/');
+      const title = [...trail, spec.title].join(' > ');
       for (const t of spec.tests) {
-        if (t.status === 'unexpected') {
-          const last = t.results[t.results.length - 1] || {};
-          rec.failed++;
-          rec.failures.push({ test: [...trail, spec.title].join(' > '), file: `${file}:${spec.line}`, error: tidy((last.errors || []).map((e) => e.message).join('\n') || last.status) });
-        } else if (rel.includes(file)) {
-          if (t.status === 'skipped') rec.skipped++;
-          else rec.passed++;
-          if (t.status === 'flaky') rec.flaky++;
-        }
+        const last = t.results[t.results.length - 1] || {};
+        // "expected" covers both a pass and a test marked test.fail() that did fail.
+        const status = { unexpected: 'failed', flaky: 'flaky', skipped: 'skipped' }[t.status] || (t.expectedStatus === 'failed' ? 'expected-failure' : 'passed');
+        if (status === 'failed') rec.failures.push({ test: title, file: `${file}:${spec.line}`, error: tidy((last.errors || []).map((e) => e.message).join('\n') || last.status) });
+        if (status !== 'failed' && !rel.includes(file)) continue;
+        rec[count[status]]++;
+        if (rel.includes(file)) rec.tests.push({ title, file, status });
       }
     }
     for (const s of suite.suites || []) visit(s, [...trail, s.title]);

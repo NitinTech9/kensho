@@ -12,12 +12,14 @@ process.stdin.on('end', () => {
   let file = '';
   try {
     file = JSON.parse(raw).tool_input.file_path;
-    const r = find();
+    const r = find(path.dirname(file)) || find();
     if (!r || !/\.[cm]?[jt]sx?$/.test(file)) process.exit(0);
     const c = config(r);
     const rel = path.relative(fs.realpathSync(r), fs.realpathSync(file));
-    const mine = ['api', 'ui'].some((l) => c.stacks[l] === 'kensho-playwright' && c.paths[l] && !path.relative(c.paths[l], rel).startsWith('..'));
-    if (mine) found = lint(fs.readFileSync(file, 'utf8'), { now: true });
+    const uses = (l) => c.stacks[l] === 'kensho-playwright';
+    const under = (dir) => Boolean(dir) && !path.relative(dir, rel).startsWith('..');
+    const mine = ['api', 'ui'].some((l) => uses(l) && under(c.paths[l])) || (uses('ui') && under(c.paths.pages));
+    if (mine) found = lint(fs.readFileSync(file, 'utf8'), { now: true, blocked: (c.app || {}).blockedHosts || [] });
   } catch {
     process.exit(0);
   }
