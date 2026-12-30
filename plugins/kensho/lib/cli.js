@@ -181,13 +181,26 @@ function lapsed(r, id, step) {
   }
 }
 
+/** Layers whose last run used a file that has changed since, as [{ layer, file }]. Writing one layer's tests can do this to the other. */
+function outdatedRuns(r, id) {
+  const out = [];
+  for (const layer of ['api', 'ui']) {
+    const run = P.readJson(P.ticketFile(r, id, `run-${layer}.json`));
+    const file = Object.keys((run && run.files) || {}).find((f) => !fs.existsSync(path.join(r, f)) || sha(path.join(r, f)) !== run.files[f]);
+    if (file) out.push({ layer, file });
+  }
+  return out;
+}
+
+const outdatedLine = (id, o) => `warning: ${o.file} changed after the last ${o.layer} run, so that run and its review no longer count. Run /kensho:automate ${id} ${o.layer} again`;
+
 function next(r, id) {
   const done = (k) => ['done', 'skipped'].includes((state.read(r, id).steps[k] || {}).status);
   if (!done('fetch') || !done('analyze')) return `/kensho:analyze ${id}`;
   if (!done('cases')) return `/kensho:cases ${id}`;
   const plan = planOf(r, id);
   if (!state.approvalOf(r, id).ok) return `review and approve the cases: /kensho:cases ${id}`;
-  for (const l of ['api', 'ui']) if (!done(l) && cases.casesFor(plan, l).length) return `/kensho:automate ${id} ${l}`;
+  for (const l of ['api', 'ui']) if ((!done(l) || lapsed(r, id, l)) && cases.casesFor(plan, l).length) return `/kensho:automate ${id} ${l}`;
   if (!done('jira')) return `optional: /kensho:post ${id}`;
   return 'nothing left to do';
 }
@@ -195,7 +208,8 @@ function next(r, id) {
 function statusLine(r, id) {
   const s = state.read(r, id);
   const steps = state.STEPS.filter((k) => s.steps[k]).map((k) => `${k} ${s.steps[k].status}${lapsed(r, id, k) ? ' but no longer holds' : ''}`).join(', ') || 'not started';
-  return `${id}: ${steps}. Next: ${next(r, id)}`;
+  const old = outdatedRuns(r, id).map((o) => o.layer);
+  return `${id}: ${steps}. Next: ${next(r, id)}${old.length ? `. Out of date: the ${old.join(' and ')} run` : ''}`;
 }
 
 const cmds = {
@@ -275,6 +289,7 @@ const cmds = {
     }
     P.print(statusLine(r, P.checkTicket(id)));
     if (P.readJson(P.ticketFile(r, id, 'cases.json'))) P.print(`Approval: ${state.approvalOf(r, id).why}`);
+    for (const o of outdatedRuns(r, id)) P.print(outdatedLine(id, o));
     for (const [k, v] of Object.entries(state.read(r, id).steps)) {
       if (v.note) P.print(`${k}: ${v.note}`);
       const why = lapsed(r, id, k);
@@ -296,6 +311,8 @@ const cmds = {
     state.setStep(r, id, step, status, typeof flags.note === 'string' ? flags.note : undefined);
     if (step === 'cases' && status === 'done') state.rememberIds(r, id, planOf(r, id).cases.map((c) => c.id));
     P.print(`${id}: ${step} ${status}`);
+    // Finishing one layer is when work on it may have undone the other.
+    if (['api', 'ui'].includes(step)) for (const o of outdatedRuns(r, id)) if (o.layer !== step) P.print(outdatedLine(id, o));
   },
 
   redo({ rest: [id, step] }) {

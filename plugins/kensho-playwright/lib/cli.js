@@ -176,6 +176,17 @@ const cmds = {
     });
 
     print(`${rec.passed} passed, ${rec.failed} failed, ${rec.expectedFailures} failed as expected (known bugs), ${rec.skipped} skipped`);
+    // The tests of one layer share fixtures and helpers with the other. Changing one makes the other layer's run out of date.
+    for (const other of LAYERS.filter((l) => l !== layer)) {
+      let old = null;
+      try {
+        old = JSON.parse(fs.readFileSync(path.join(r, '.kensho', 'tickets', ticket, `run-${other}.json`), 'utf8')).files;
+      } catch {
+        continue;
+      }
+      const changed = Object.keys(old || {}).find((f) => !fs.existsSync(path.join(r, f)) || hash16(path.join(r, f)) !== old[f]);
+      if (changed) print(`warning: ${changed} changed after the last ${other} run of ${ticket}, so that run no longer counts. Say so in your report: the ${other} tests must be run again`);
+    }
     for (const f of rec.failures) print(`\nFAILED ${f.test}\n  ${f.file}\n  ${f.error.split('\n').join('\n  ')}`);
     if (!rec.ok) throw new Error(rec.failures.length ? 'the run is not green' : 'no test passed, so this run proves nothing');
   },

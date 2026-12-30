@@ -142,6 +142,15 @@ test('run writes a signed record with one result per test, for the address in th
   assert.equal(rec.files['tests/api/a.spec.ts'], createHash('sha256').update(fs.readFileSync(path.join(p.dir, 'tests/api/a.spec.ts'))).digest('hex').slice(0, 16));
 });
 
+test('run warns when it follows a change to a file the other layer ran with', () => {
+  const p = project();
+  p.report([p.result('ABC-1:TC-1 x', 'expected')]);
+  p.write('.kensho/tickets/ABC-1/run-ui.json', { layer: 'ui', files: { 'tests/support/fixtures.ts': '0000000000000000', 'playwright.config.ts': 'x' } });
+  assert.match(p.run().out, /warning: tests\/support\/fixtures\.ts changed after the last ui run of ABC-1/);
+  fs.rmSync(path.join(p.dir, '.kensho/tickets/ABC-1/run-ui.json'));
+  assert.doesNotMatch(p.run().out, /warning/);
+});
+
 test('run is not green when a test fails, is flaky, or nothing ran', () => {
   const p = project();
   p.report([p.result('ABC-1:TC-1 x', 'expected'), p.result('ABC-1:TC-2 y', 'unexpected')]);
