@@ -182,3 +182,14 @@ test('the write-time hook checks tests and page objects', () => {
   assert.equal(after('tests/ui/b.spec.ts', inTest('')), 0);
   assert.equal(after('src/app.ts', 'setTimeout(() => {}, 5);'), 0);
 });
+
+test('the pack accepts the core version it ships with', () => {
+  const manifest = (dir) => JSON.parse(fs.readFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), 'utf8'));
+  const [major, minor, patch] = manifest(CORE).version.split('.').map(Number);
+  const range = manifest(PACK).dependencies.find((d) => d.name === 'kensho').version;
+  const want = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(range);
+  assert.ok(want, `${range} should be a caret range`);
+  // Below 1.0 a caret range holds the minor version fixed: ^0.2.0 does not accept 0.3.0.
+  assert.deepEqual([Number(want[1]), Number(want[2])], [major, minor], `${range} does not accept the core at ${manifest(CORE).version}`);
+  assert.ok(patch >= Number(want[3]));
+});

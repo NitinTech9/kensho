@@ -5,5 +5,5 @@
   "author": { "name": "Nitin Pathak" },
   "license": "MIT",
   "keywords": ["qa", "testing", "playwright", "typescript"],
-  "dependencies": [{ "name": "kensho", "version": "^0.2.0" }]
+  "dependencies": [{ "name": "kensho", "version": "^0.3.0" }]
 }
