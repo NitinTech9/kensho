@@ -1,0 +1,19 @@
+> /kensho:cases ABC-123
+
+● Agent(kensho:case-writer)
+  └ works from the analysis only, not the product code
+  └ Write(.kensho/tickets/ABC-123/cases.json)       12 cases, 3 findings
+  └ Bash(kensho check ABC-123 cases)                every flow has a case or a finding
+  └ Bash(kensho step ABC-123 cases done)
+
+● Bash(kensho review ABC-123)
+  └ prints every case, finding, question and public endpoint, then:
+    To approve, send:  approve ABC-123 3f9a1c2e
+
+● Here is the full list. Ask for changes, or send the approval line yourself.
+
+
+> approve ABC-123 3f9a1c2e
+
+● Approval hook
+  └ the code matches the list on disk, so a signed approval is recorded

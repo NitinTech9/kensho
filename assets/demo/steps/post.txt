@@ -1,0 +1,11 @@
+> /kensho:post ABC-123
+
+● Bash(kensho status ABC-123)                       stops without a current approval
+● Bash(kensho step ABC-123 jira running)
+● Bash(kensho jira show ABC-123)                    settles what an earlier try left behind
+● Jira: search for test issues already linked to the ticket
+● Bash(kensho jira linked ABC-123 QA-90)            records the ones that exist
+● Bash(kensho jira claim ABC-123 1 2 3)             claims the cases before creating issues
+● Jira: create issue × 3
+● Bash(kensho jira add ABC-123 1=QA-101 2=QA-102 3=QA-103)
+● Bash(kensho step ABC-123 jira done)

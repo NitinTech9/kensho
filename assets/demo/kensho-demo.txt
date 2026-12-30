@@ -1,0 +1,39 @@
+> /kensho:analyze DEMO-1
+
+● Agent(kensho:analyst)
+  └ reads the ticket and the product code, read only
+  └ Write(.kensho/tickets/DEMO-1/analysis.md)
+● Analysis done: 15 user flows. It found one problem:
+  A shipped order can be cancelled today, against acceptance criterion 2.
+
+> /kensho:cases DEMO-1
+
+● Agent(kensho:case-writer)
+  └ Write(.kensho/tickets/DEMO-1/cases.json)        12 cases, 12 findings
+● Bash(kensho review DEMO-1)
+  └ To approve exactly this list, the user sends this as a message of their own:
+        approve DEMO-1 fc092533
+    No command records an approval.
+
+> approve DEMO-1 fc092533
+
+● Kensho recorded the approval: DEMO-1, 12 cases, approved by Sam Rivera.
+  Any change to the cases cancels it.
+
+> /kensho:automate DEMO-1 api
+
+● Agent(kensho:automator)
+  └ Write(tests/api/orders.spec.ts)
+  └ Bash(kensho-playwright run --ticket DEMO-1 --layer api tests/api/orders.spec.ts)
+    6 passed, 1 failed, 0 failed as expected (known bugs), 0 skipped
+    FAILED DEMO-1:TC-7 manager cancelling a shipped order is refused with 409
+      tests/api/orders.spec.ts:36
+      Expected: 409
+      Received: 200
+● Agent(kensho:test-reviewer)
+  └ Bash(kensho verdict DEMO-1 api)
+    DEMO-1 api: 7 of 7 tests prove their case
+● The tests are right, so the failure is the product's. The api step stays blocked.
+  Suspected product bug: a shipped order can be cancelled (TC-7).
+
+# The test stays red, and you get the bug report.
