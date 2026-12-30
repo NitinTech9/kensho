@@ -4,7 +4,8 @@
 const { readJson, writeJson, ticketFile, withLock } = require('./project.js');
 
 const file = (root, id) => ticketFile(root, id, 'jira.json');
-const read = (root, id) => readJson(file(root, id)) || { ticket: id, checkedAt: null, existing: [], issues: {}, pending: {} };
+const read = (root, id) =>
+  readJson(file(root, id)) || { ticket: id, checkedAt: null, existing: [], issues: {}, pending: {} };
 const CHECK_HOURS = 24;
 
 function update(root, id, fn) {
@@ -46,9 +47,13 @@ const linked = (root, id, keys) =>
 
 const claim = (root, id, args, known) =>
   update(root, id, (l) => {
-    if (!l.checkedAt || Date.now() - Date.parse(l.checkedAt) > CHECK_HOURS * 36e5) throw new Error('first look up the tests Jira already links to this ticket, then run: kensho jira linked');
+    if (!l.checkedAt || Date.now() - Date.parse(l.checkedAt) > CHECK_HOURS * 36e5)
+      throw new Error('first look up the tests Jira already links to this ticket, then run: kensho jira linked');
     const stuck = Object.keys(l.pending);
-    if (stuck.length) throw new Error(`cases ${stuck.join(', ')} were claimed but never recorded. Search Jira for them, then run "kensho jira add" or "kensho jira release"`);
+    if (stuck.length)
+      throw new Error(
+        `cases ${stuck.join(', ')} were claimed but never recorded. Search Jira for them, then run "kensho jira add" or "kensho jira release"`,
+      );
     const ids = args.map(caseId);
     for (const n of ids) {
       if (!known.includes(Number(n))) throw new Error(`there is no case ${n}`);
@@ -68,7 +73,10 @@ const add = (root, id, args, known) =>
       if (l.issues[n]) throw new Error(`case ${n} is already ${l.issues[n]}`);
       const other = Object.keys(l.issues).find((o) => l.issues[o] === key);
       if (other) throw new Error(`${key} is already used by case ${other}`);
-      if (!l.pending[n] && !l.existing.includes(key)) throw new Error(`case ${n} was not claimed, and ${key} is not one of the tests Jira links to ${id}. Claim before creating ("kensho jira claim"), or record the linked tests first ("kensho jira linked")`);
+      if (!l.pending[n] && !l.existing.includes(key))
+        throw new Error(
+          `case ${n} was not claimed, and ${key} is not one of the tests Jira links to ${id}. Claim before creating ("kensho jira claim"), or record the linked tests first ("kensho jira linked")`,
+        );
       l.issues[n] = key;
       delete l.pending[n];
     }
@@ -81,7 +89,10 @@ const release = (root, id, args, token) =>
     for (const n of ids) {
       const p = l.pending[n];
       const age = Date.now() - claimedAt(p);
-      if (p && !(token && p.token === token) && age < RELEASE_MINUTES * 6e4) throw new Error(`case ${n} was claimed ${Math.round(age / 6e4)} minute(s) ago, maybe by another session that is still creating its issue. Release it with the token its claim printed, or once it is ${RELEASE_MINUTES} minutes old`);
+      if (p && !(token && p.token === token) && age < RELEASE_MINUTES * 6e4)
+        throw new Error(
+          `case ${n} was claimed ${Math.round(age / 6e4)} minute(s) ago, maybe by another session that is still creating its issue. Release it with the token its claim printed, or once it is ${RELEASE_MINUTES} minutes old`,
+        );
     }
     ids.forEach((n) => delete l.pending[n]);
   });

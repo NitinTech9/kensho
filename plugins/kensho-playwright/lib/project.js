@@ -27,7 +27,13 @@ function config(r) {
   const read = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {});
   const a = read(path.join(r, '.kensho', 'config.json'));
   const b = read(path.join(r, '.kensho', 'config.local.json'));
-  return { ...a, ...b, app: { ...a.app, ...b.app }, paths: { ...a.paths, ...b.paths }, stacks: { ...a.stacks, ...b.stacks } };
+  return {
+    ...a,
+    ...b,
+    app: { ...a.app, ...b.app },
+    paths: { ...a.paths, ...b.paths },
+    stacks: { ...a.stacks, ...b.stacks },
+  };
 }
 
 /** The first 16 characters of a file's SHA-256. */

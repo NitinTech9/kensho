@@ -27,14 +27,29 @@ function answer(payload) {
   const plan = P.readJson(P.ticketFile(root, id, 'cases.json'));
   if (!plan) return no('it has no test cases yet');
   const md = P.ticketFile(root, id, 'analysis.md');
-  const c = cases.check(plan, id, { root, config: P.loadConfigSafe(root).config, seen: state.read(root, id).caseIds, flows: fs.existsSync(md) ? analysis.flows(fs.readFileSync(md, 'utf8')) : undefined });
+  const c = cases.check(plan, id, {
+    root,
+    config: P.loadConfigSafe(root).config,
+    seen: state.read(root, id).caseIds,
+    flows: fs.existsSync(md) ? analysis.flows(fs.readFileSync(md, 'utf8')) : undefined,
+  });
   if (c.errors.length) return no(`the list has problems (${c.errors[0]}). Run: kensho check ${id} cases`);
-  if (plan.questions.length) return no(`${plan.questions.length} question(s) are still open. Answer them, update the cases and empty "questions"`);
+  if (plan.questions.length)
+    return no(
+      `${plan.questions.length} question(s) are still open. Answer them, update the cases and empty "questions"`,
+    );
   const steps = state.read(root, id).steps;
   for (const k of ['analyze', 'cases']) if ((steps[k] || {}).status !== 'done') return no(`the ${k} step is not done`);
-  if (m[2].toLowerCase() !== state.codeOf(plan)) return no(`the code ${m[2]} is not the code of the list as it is now, so the list changed after it was shown. Run "kensho review ${id}", show the user the whole output again and let them approve that`);
+  if (m[2].toLowerCase() !== state.codeOf(plan))
+    return no(
+      `the code ${m[2]} is not the code of the list as it is now, so the list changed after it was shown. Run "kensho review ${id}", show the user the whole output again and let them approve that`,
+    );
   const a = state.approve(root, id, plan, person(root));
-  state.rememberIds(root, id, plan.cases.map((x) => x.id));
+  state.rememberIds(
+    root,
+    id,
+    plan.cases.map((x) => x.id),
+  );
   return `Kensho recorded the approval: ${id}, ${a.cases} cases, approved by ${a.by}. Any change to the cases cancels it.`;
 }
 
@@ -48,6 +63,7 @@ process.stdin.on('end', () => {
   } catch (e) {
     text = `Kensho could not record an approval: ${e.message}`;
   }
-  if (text) P.print(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } }));
+  if (text)
+    P.print(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } }));
   process.exit(0);
 });

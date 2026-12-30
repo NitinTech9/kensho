@@ -22,7 +22,11 @@ function above(from) {
 function below(dir, depth = 2) {
   let names = [];
   try {
-    names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !/^(\.|node_modules$)/.test(e.name)).map((e) => path.join(dir, e.name)).sort();
+    names = fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !/^(\.|node_modules$)/.test(e.name))
+      .map((e) => path.join(dir, e.name))
+      .sort();
   } catch {
     return null;
   }
@@ -59,7 +63,7 @@ function readJson(file) {
 function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
+  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
   fs.renameSync(tmp, file);
 }
 
@@ -96,7 +100,10 @@ function targetOf(config, layer) {
   return (layer === 'api' && app.apiUrl) || app.baseUrl || '';
 }
 
-const blockedHost = (config, text) => ((config.app || {}).blockedHosts || []).find((h) => h && String(text).toLowerCase().includes(String(h).toLowerCase()));
+const blockedHost = (config, text) =>
+  ((config.app || {}).blockedHosts || []).find(
+    (h) => h && String(text).toLowerCase().includes(String(h).toLowerCase()),
+  );
 
 function checkTicket(id) {
   if (!TICKET_RE.test(id || '')) throw new Error(`"${id || ''}" is not a ticket id (expected something like ABC-123)`);
@@ -108,7 +115,10 @@ const ticketFile = (root, id, name) => path.join(ticketDir(root, id), name);
 
 function listTickets(root) {
   try {
-    return fs.readdirSync(path.join(root, '.kensho', 'tickets')).filter((d) => TICKET_RE.test(d)).sort();
+    return fs
+      .readdirSync(path.join(root, '.kensho', 'tickets'))
+      .filter((d) => TICKET_RE.test(d))
+      .sort();
   } catch {
     return [];
   }
@@ -158,4 +168,19 @@ function print(text, fd = 1) {
   }
 }
 
-module.exports = { TICKET_RE, findRoot, readJson, writeJson, loadConfig, loadConfigSafe, targetOf, blockedHost, checkTicket, ticketDir, ticketFile, listTickets, withLock, print };
+module.exports = {
+  TICKET_RE,
+  findRoot,
+  readJson,
+  writeJson,
+  loadConfig,
+  loadConfigSafe,
+  targetOf,
+  blockedHost,
+  checkTicket,
+  ticketDir,
+  ticketFile,
+  listTickets,
+  withLock,
+  print,
+};

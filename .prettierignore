@@ -1,0 +1,7 @@
+node_modules/
+package-lock.json
+# Guides and prompts are read by agents and checked by tests, word for word.
+*.md
+# Starter files that are copied into the user's project.
+plugins/*/templates/
+examples/
