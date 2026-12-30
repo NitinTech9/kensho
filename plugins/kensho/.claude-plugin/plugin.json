@@ -1,6 +1,6 @@
 {
   "name": "kensho",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Turns a ticket into reviewed test cases and automated tests. A person approves the cases before anything is posted or automated.",
   "author": { "name": "Nitin Pathak" },
   "license": "MIT",

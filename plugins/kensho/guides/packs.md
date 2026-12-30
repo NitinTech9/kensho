@@ -44,7 +44,7 @@ Each test puts `<ticket>:TC-<id>` in its **title**, for example `ABC-123:TC-4`. 
 }
 ```
 
-- `tests` has one entry for each test in the named files. `status` is `passed`, `failed`, `skipped`, `flaky` or `expected-failure` (a test marked as a known bug that did fail).
+- `tests` has one entry for each test in the named files. `status` is `passed`, `failed`, `skipped`, `flaky` or `expected-failure` (a test marked as a known bug that did fail). An entry that is `failed` or `expected-failure` also has `error`: what the test reported, so a reader can see that a known-bug test failed for the known bug's reason.
 - `ok` is true only when nothing failed or was flaky, and at least one test ran to its expected result.
 - `files` lists every file the result depends on that the pack can find: the named tests, the project files they import, and the tool's config. Paths are relative to the project folder.
 - Write the file to a temporary name and rename it, so a reader never sees half a record.

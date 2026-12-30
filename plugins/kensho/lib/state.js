@@ -24,7 +24,11 @@ function setStep(root, id, step, status, note) {
 /** What a person approves: the findings, the questions, every case and the endpoints excused from a sign-in case. Formatting does not count. */
 function hashCases(plan) {
   const { cases = [], findings = [], questions = [], publicEndpoints = [] } = plan;
-  return crypto.createHash('sha256').update(JSON.stringify({ cases, findings, questions, publicEndpoints })).digest('hex').slice(0, 16);
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify({ cases, findings, questions, publicEndpoints }))
+    .digest('hex')
+    .slice(0, 16);
 }
 
 /** What the person types back to approve the list that `kensho review` showed. */
@@ -57,7 +61,11 @@ function approvalOf(root, id) {
   if (!plan) return { ok: false, why: 'there are no test cases yet' };
   const a = read(root, id).approval;
   if (!a) return { ok: false, why: 'nobody has approved the test cases' };
-  if (!a.sig || !sign.same(a.sig, sign.hmac(approvalText(id, a)))) return { ok: false, why: 'the approval on record was not given by a person on this computer. Show the list again and ask them to approve it' };
+  if (!a.sig || !sign.same(a.sig, sign.hmac(approvalText(id, a))))
+    return {
+      ok: false,
+      why: 'the approval on record was not given by a person on this computer. Show the list again and ask them to approve it',
+    };
   if (a.hash !== hashCases(plan)) return { ok: false, why: `the test cases changed after ${a.by} approved them` };
   return { ok: true, why: `approved by ${a.by} on ${a.at.slice(0, 10)}`, at: a.at };
 }

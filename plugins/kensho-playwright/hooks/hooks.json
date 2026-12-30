@@ -3,7 +3,9 @@
     "PostToolUse": [
       {
         "matcher": "Edit|Write",
-        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/lib/after-write.js"], "timeout": 10 }]
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/lib/after-write.js"], "timeout": 10 }
+        ]
       }
     ]
   }

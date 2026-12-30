@@ -76,6 +76,8 @@ Two kinds of limit, and they are not equally strong. The approval and the proof 
 
 ```
 npm test            # no installs needed
+npm ci && npm run lint   # ESLint and Prettier
+npm run format      # fix formatting
 npm run validate    # check the plugin files
 claude --plugin-dir ./plugins/kensho --plugin-dir ./plugins/kensho-playwright
 ```

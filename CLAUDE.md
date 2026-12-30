@@ -10,12 +10,14 @@ Kensho is a Claude Code plugin marketplace: a core plugin (`plugins/kensho`) tha
 npm test                                                             # all tests, nothing to install
 node --test test/core.test.js                                        # one file
 node --test --test-name-pattern="blocked hosts" test/core.test.js    # one test
+npm ci && npm run lint                                               # ESLint and Prettier (the only thing that needs an install)
+npm run format                                                       # fix what can be fixed automatically
 npm run validate                                                     # check plugin manifests (needs the claude CLI)
 claude --plugin-dir ./plugins/kensho --plugin-dir ./plugins/kensho-playwright   # try the plugins locally
 node examples/demo-app/server.js                                     # demo product on http://localhost:3100
 ```
 
-There is no build or lint step. CI runs `npm test` on Node 18 and 22. The plugins are plain CommonJS with no npm dependencies, so keep to Node built-ins that exist in Node 18.
+There is no build step. CI runs `npm test` on Node 18 and 22, and `npm run lint` once. ESLint (`eslint.config.js`) and Prettier are development tools at the repository root and are never loaded by a plugin. Lint limits a function to a complexity of 20: when one grows past that, split it by what it checks, as `guard.js` and `cases.js` do, instead of turning the rule off. The plugins are plain CommonJS with no npm dependencies, so keep to Node built-ins that exist in Node 18.
 
 ## Architecture
 

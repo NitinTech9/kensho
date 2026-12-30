@@ -14,7 +14,11 @@ const PLUGIN = path.resolve(__dirname, '..');
 const PACK_RE = /^kensho-[a-z0-9-]+$/;
 
 function guides() {
-  return fs.readdirSync(path.join(PLUGIN, 'guides')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort();
+  return fs
+    .readdirSync(path.join(PLUGIN, 'guides'))
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => f.slice(0, -3))
+    .sort();
 }
 
 const help = () => `kensho: the script behind the /kensho: commands
@@ -92,7 +96,10 @@ function checkTicketFile(t, id) {
   if (!t) return { errors: ['ticket.json is missing'], warnings: [] };
   if (t.ticket !== id) errors.push(`"ticket" is "${t.ticket}", expected "${id}"`);
   for (const k of ['summary', 'description']) if (!t[k]) errors.push(`"${k}" is missing`);
-  if (!['jira', 'pasted'].includes(t.source)) errors.push('"source" must be "jira" (read with a Jira tool) or "pasted" (the user pasted it). A ticket is never written from memory');
+  if (!['jira', 'pasted'].includes(t.source))
+    errors.push(
+      '"source" must be "jira" (read with a Jira tool) or "pasted" (the user pasted it). A ticket is never written from memory',
+    );
   if (!Array.isArray(t.comments)) errors.push('"comments" must be an array (use [] when there are none)');
   return { errors, warnings: [] };
 }
@@ -105,10 +112,18 @@ function flowsOf(r, id) {
 
 function runCheck(r, id, what) {
   if (what === 'ticket') return checkTicketFile(P.readJson(P.ticketFile(r, id, 'ticket.json')), id);
-  if (what === 'cases') return cases.check(planOf(r, id), id, { root: r, config: P.loadConfig(r), seen: state.read(r, id).caseIds, flows: flowsOf(r, id) });
+  if (what === 'cases')
+    return cases.check(planOf(r, id), id, {
+      root: r,
+      config: P.loadConfig(r),
+      seen: state.read(r, id).caseIds,
+      flows: flowsOf(r, id),
+    });
   if (what === 'analysis') {
     const f = P.ticketFile(r, id, 'analysis.md');
-    return fs.existsSync(f) ? analysis.check(fs.readFileSync(f, 'utf8')) : { errors: ['analysis.md is missing'], warnings: [] };
+    return fs.existsSync(f)
+      ? analysis.check(fs.readFileSync(f, 'utf8'))
+      : { errors: ['analysis.md is missing'], warnings: [] };
   }
   throw new Error('check what? ticket, analysis or cases');
 }
@@ -122,11 +137,16 @@ function runProblem(r, id, layer) {
   const config = P.loadConfig(r);
   const run = P.readJson(P.ticketFile(r, id, `run-${layer}.json`));
   if (!run) return `there is no ${layer} test run on record`;
-  if (!sign.valid(run)) return `the ${layer} run record was not written by the stack pack's run command. Run the tests again`;
-  if (run.ticket !== id || run.layer !== layer) return `the run on record is for ${run.ticket} ${run.layer}, not ${id} ${layer}`;
-  if (!(Date.parse(run.at) >= Date.parse(a.at))) return `the cases were approved after the last ${layer} run. Run it again`;
-  if (run.target !== P.targetOf(config, layer)) return `the last ${layer} run was against ${run.target || 'no address'}, but the config says ${P.targetOf(config, layer)}. Run it again`;
-  if (P.blockedHost(config, run.target)) return `the last ${layer} run was against ${run.target}, which is in app.blockedHosts`;
+  if (!sign.valid(run))
+    return `the ${layer} run record was not written by the stack pack's run command. Run the tests again`;
+  if (run.ticket !== id || run.layer !== layer)
+    return `the run on record is for ${run.ticket} ${run.layer}, not ${id} ${layer}`;
+  if (!(Date.parse(run.at) >= Date.parse(a.at)))
+    return `the cases were approved after the last ${layer} run. Run it again`;
+  if (run.target !== P.targetOf(config, layer))
+    return `the last ${layer} run was against ${run.target || 'no address'}, but the config says ${P.targetOf(config, layer)}. Run it again`;
+  if (P.blockedHost(config, run.target))
+    return `the last ${layer} run was against ${run.target}, which is in app.blockedHosts`;
   if (!run.ok) return `the last ${layer} run was not green (${run.failed} failed, ${run.passed} passed)`;
   for (const f of Object.keys(run.files || {})) {
     const abs = path.join(r, f);
@@ -140,10 +160,14 @@ function runProblem(r, id, layer) {
 function reviewProblem(r, id, layer, run) {
   const rev = P.readJson(P.ticketFile(r, id, `review-${layer}.json`));
   if (!rev) return `the ${layer} tests have not been reviewed against the cases. Start the kensho:test-reviewer agent`;
-  if (!sign.valid(rev) || rev.ticket !== id || rev.layer !== layer) return `the ${layer} review record was not written by "kensho verdict". Review the tests again`;
-  for (const f of Object.keys(run.files || {})) if (rev.files[f] !== run.files[f]) return `${f} changed after the tests were reviewed. Review them again`;
+  if (!sign.valid(rev) || rev.ticket !== id || rev.layer !== layer)
+    return `the ${layer} review record was not written by "kensho verdict". Review the tests again`;
+  for (const f of Object.keys(run.files || {}))
+    if (rev.files[f] !== run.files[f]) return `${f} changed after the tests were reviewed. Review them again`;
   const bad = rev.verdicts.filter((v) => v.verdict !== 'proves');
-  return bad.length ? `the review found tests that do not prove their case: ${bad.map((v) => `TC-${v.case} ${v.verdict} (${v.why})`).join('; ')}` : null;
+  return bad.length
+    ? `the review found tests that do not prove their case: ${bad.map((v) => `TC-${v.case} ${v.verdict} (${v.why})`).join('; ')}`
+    : null;
 }
 
 /** A step is done only when its output passes. */
@@ -156,8 +180,11 @@ function whyNotDone(r, id, step) {
     const a = state.approvalOf(r, id);
     if (!a.ok) return a.why;
     const l = ledger.read(r, id);
-    if (Object.keys(l.pending).length) return `cases ${Object.keys(l.pending).join(', ')} were claimed but not recorded`;
-    const left = planOf(r, id).cases.filter((c) => !l.issues[c.id]).map((c) => c.id);
+    if (Object.keys(l.pending).length)
+      return `cases ${Object.keys(l.pending).join(', ')} were claimed but not recorded`;
+    const left = planOf(r, id)
+      .cases.filter((c) => !l.issues[c.id])
+      .map((c) => c.id);
     return left.length ? `cases ${left.join(', ')} have no Jira issue` : null;
   }
   return runProblem(r, id, step);
@@ -168,7 +195,9 @@ function whyNotSkipped(r, id, step) {
   if (step === 'jira') return null;
   if (!['api', 'ui'].includes(step)) return `${step} cannot be skipped`;
   const n = cases.casesFor(planOf(r, id), step).length;
-  return n ? `${n} ${step} case(s) are waiting for a test. Use "blocked" with a note when they cannot be automated now` : null;
+  return n
+    ? `${n} ${step} case(s) are waiting for a test. Use "blocked" with a note when they cannot be automated now`
+    : null;
 }
 
 /** Why a step that was marked done no longer is, or null. */
@@ -186,13 +215,16 @@ function outdatedRuns(r, id) {
   const out = [];
   for (const layer of ['api', 'ui']) {
     const run = P.readJson(P.ticketFile(r, id, `run-${layer}.json`));
-    const file = Object.keys((run && run.files) || {}).find((f) => !fs.existsSync(path.join(r, f)) || sha(path.join(r, f)) !== run.files[f]);
+    const file = Object.keys((run && run.files) || {}).find(
+      (f) => !fs.existsSync(path.join(r, f)) || sha(path.join(r, f)) !== run.files[f],
+    );
     if (file) out.push({ layer, file });
   }
   return out;
 }
 
-const outdatedLine = (id, o) => `warning: ${o.file} changed after the last ${o.layer} run, so that run and its review no longer count. Run /kensho:automate ${id} ${o.layer} again`;
+const outdatedLine = (id, o) =>
+  `warning: ${o.file} changed after the last ${o.layer} run, so that run and its review no longer count. Run /kensho:automate ${id} ${o.layer} again`;
 
 function next(r, id) {
   const done = (k) => ['done', 'skipped'].includes((state.read(r, id).steps[k] || {}).status);
@@ -200,14 +232,18 @@ function next(r, id) {
   if (!done('cases')) return `/kensho:cases ${id}`;
   const plan = planOf(r, id);
   if (!state.approvalOf(r, id).ok) return `review and approve the cases: /kensho:cases ${id}`;
-  for (const l of ['api', 'ui']) if ((!done(l) || lapsed(r, id, l)) && cases.casesFor(plan, l).length) return `/kensho:automate ${id} ${l}`;
+  for (const l of ['api', 'ui'])
+    if ((!done(l) || lapsed(r, id, l)) && cases.casesFor(plan, l).length) return `/kensho:automate ${id} ${l}`;
   if (!done('jira')) return `optional: /kensho:post ${id}`;
   return 'nothing left to do';
 }
 
 function statusLine(r, id) {
   const s = state.read(r, id);
-  const steps = state.STEPS.filter((k) => s.steps[k]).map((k) => `${k} ${s.steps[k].status}${lapsed(r, id, k) ? ' but no longer holds' : ''}`).join(', ') || 'not started';
+  const steps =
+    state.STEPS.filter((k) => s.steps[k])
+      .map((k) => `${k} ${s.steps[k].status}${lapsed(r, id, k) ? ' but no longer holds' : ''}`)
+      .join(', ') || 'not started';
   const old = outdatedRuns(r, id).map((o) => o.layer);
   return `${id}: ${steps}. Next: ${next(r, id)}${old.length ? `. Out of date: the ${old.join(' and ')} run` : ''}`;
 }
@@ -216,7 +252,9 @@ const cmds = {
   init({ flags }) {
     const r = process.env.CLAUDE_PROJECT_DIR || process.cwd();
     const cfg = path.join(r, '.kensho', 'config.json');
-    for (const k of ['api', 'ui']) if (flags[k] && !PACK_RE.test(flags[k])) throw new Error(`--${k} must be a stack pack name such as kensho-playwright`);
+    for (const k of ['api', 'ui'])
+      if (flags[k] && !PACK_RE.test(flags[k]))
+        throw new Error(`--${k} must be a stack pack name such as kensho-playwright`);
     const made = [];
     if (!fs.existsSync(cfg)) {
       if (typeof flags.name !== 'string') throw new Error('--name "<project name>" is required');
@@ -251,7 +289,10 @@ const cmds = {
     line(Number(process.versions.node.split('.')[0]) >= 18, `Node ${process.versions.node} (18 or later)`);
     line(Boolean(c.name), 'project name in .kensho/config.json');
     const roots = (c.productCode && c.productCode.paths) || [];
-    if (!roots.length) P.print('note    no product code paths: analysis will use the ticket only. Add them to .kensho/config.local.json');
+    if (!roots.length)
+      P.print(
+        'note    no product code paths: analysis will use the ticket only. Add them to .kensho/config.local.json',
+      );
     for (const p of roots) line(fs.existsSync(path.resolve(r, p)), `product code: ${p}`);
     const packs = [...new Set(Object.values(c.stacks || {}).filter(Boolean))];
     if (!packs.length) P.print('note    no stack pack: you can write test cases but not automate them');
@@ -284,7 +325,11 @@ const cmds = {
     const r = root();
     if (!id) {
       const all = P.listTickets(r);
-      P.print(all.length ? all.map((t) => statusLine(r, t)).join('\n') : 'No tickets yet. Start with /kensho:analyze <ticket>');
+      P.print(
+        all.length
+          ? all.map((t) => statusLine(r, t)).join('\n')
+          : 'No tickets yet. Start with /kensho:analyze <ticket>',
+      );
       return;
     }
     P.print(statusLine(r, P.checkTicket(id)));
@@ -309,10 +354,16 @@ const cmds = {
       if (why) throw new Error(`${step} cannot be skipped: ${why}`);
     }
     state.setStep(r, id, step, status, typeof flags.note === 'string' ? flags.note : undefined);
-    if (step === 'cases' && status === 'done') state.rememberIds(r, id, planOf(r, id).cases.map((c) => c.id));
+    if (step === 'cases' && status === 'done')
+      state.rememberIds(
+        r,
+        id,
+        planOf(r, id).cases.map((c) => c.id),
+      );
     P.print(`${id}: ${step} ${status}`);
     // Finishing one layer is when work on it may have undone the other.
-    if (['api', 'ui'].includes(step)) for (const o of outdatedRuns(r, id)) if (o.layer !== step) P.print(outdatedLine(id, o));
+    if (['api', 'ui'].includes(step))
+      for (const o of outdatedRuns(r, id)) if (o.layer !== step) P.print(outdatedLine(id, o));
   },
 
   redo({ rest: [id, step] }) {
@@ -327,7 +378,9 @@ const cmds = {
       // Redoing the cases or anything before them means the list will be written again.
       if (from <= order.indexOf('cases')) s.approval = null;
       P.writeJson(P.ticketFile(r, id, 'state.json'), s);
-      for (const k of cleared) if (['api', 'ui'].includes(k)) for (const f of ['run', 'review']) fs.rmSync(P.ticketFile(r, id, `${f}-${k}.json`), { force: true });
+      for (const k of cleared)
+        if (['api', 'ui'].includes(k))
+          for (const f of ['run', 'review']) fs.rmSync(P.ticketFile(r, id, `${f}-${k}.json`), { force: true });
     });
     P.print(statusLine(r, id));
   },
@@ -345,12 +398,18 @@ const cmds = {
     const a = state.approvalOf(r, id);
     P.print(`\nApproval: ${a.why}`);
     if (a.ok) return;
-    if (plan.questions.length) P.print(`This list cannot be approved yet: ${plan.questions.length} question(s) are open.`);
-    else P.print(`To approve exactly this list, the user sends this as a message of their own, with nothing else in it:\n\n    approve ${id} ${state.codeOf(plan)}\n\nNo command records an approval.`);
+    if (plan.questions.length)
+      P.print(`This list cannot be approved yet: ${plan.questions.length} question(s) are open.`);
+    else
+      P.print(
+        `To approve exactly this list, the user sends this as a message of their own, with nothing else in it:\n\n    approve ${id} ${state.codeOf(plan)}\n\nNo command records an approval.`,
+      );
   },
 
   approve() {
-    throw new Error('no command approves test cases. Run "kensho review <ticket>", show the user the whole list, and they approve it by sending the message it ends with');
+    throw new Error(
+      'no command approves test cases. Run "kensho review <ticket>", show the user the whole list, and they approve it by sending the message it ends with',
+    );
   },
 
   select({ rest: [id, layer] }) {
@@ -364,9 +423,14 @@ const cmds = {
 
   coverage({ rest: [id, layer, ...files] }) {
     const r = root();
-    if (!['api', 'ui'].includes(layer) || !files.length) throw new Error('usage: kensho coverage <ticket> api|ui <test files...>');
+    if (!['api', 'ui'].includes(layer) || !files.length)
+      throw new Error('usage: kensho coverage <ticket> api|ui <test files...>');
     const list = cases.casesFor(planOf(r, P.checkTicket(id)), layer);
-    const { missing, unknown } = cases.uncovered(list, files.map((f) => fs.readFileSync(path.resolve(r, f), 'utf8')), id);
+    const { missing, unknown } = cases.uncovered(
+      list,
+      files.map((f) => fs.readFileSync(path.resolve(r, f), 'utf8')),
+      id,
+    );
     report(`${list.length} ${layer} cases cited`, {
       errors: missing.map((n) => `TC-${n} has no test. Cite it as "${id}:TC-${n}" in the test title`),
       warnings: unknown.map((n) => `${id}:TC-${n} is cited but is not one of the ${layer} cases of ${id}`),
@@ -380,14 +444,26 @@ const cmds = {
     if (!a.ok) throw new Error(`cannot review ${id}: ${a.why}`);
     const run = P.readJson(P.ticketFile(r, id, `run-${layer}.json`));
     // A red run is reviewed too: the passing tests still need a verdict, and so does the claim that a failure is the product's fault.
-    if (!run || !sign.valid(run) || !(run.tests || []).length) throw new Error(`there is no ${layer} run to review. The tests are run first`);
-    for (const f of Object.keys(run.files)) if (!fs.existsSync(path.join(r, f)) || sha(path.join(r, f)) !== run.files[f]) throw new Error(`${f} changed after the last run. It must be run again before it is reviewed`);
+    if (!run || !sign.valid(run) || !(run.tests || []).length)
+      throw new Error(`there is no ${layer} run to review. The tests are run first`);
+    for (const f of Object.keys(run.files))
+      if (!fs.existsSync(path.join(r, f)) || sha(path.join(r, f)) !== run.files[f])
+        throw new Error(`${f} changed after the last run. It must be run again before it is reviewed`);
     const draft = P.readJson(P.ticketFile(r, id, `verdicts-${layer}.json`));
-    if (!draft) throw new Error(`write the verdicts to .kensho/tickets/${id}/verdicts-${layer}.json first (see: kensho guide test-review)`);
+    if (!draft)
+      throw new Error(
+        `write the verdicts to .kensho/tickets/${id}/verdicts-${layer}.json first (see: kensho guide test-review)`,
+      );
     const list = cases.casesFor(planOf(r, id), layer);
     const errors = cases.verdictProblems(list, run.tests, draft.verdicts, id);
     if (errors.length) return report(`${id} ${layer} verdicts`, { errors, warnings: [] });
-    const rec = { ticket: id, layer, at: new Date().toISOString(), files: run.files, verdicts: draft.verdicts.map(({ case: n, test, verdict, why }) => ({ case: n, test, verdict, why })) };
+    const rec = {
+      ticket: id,
+      layer,
+      at: new Date().toISOString(),
+      files: run.files,
+      verdicts: draft.verdicts.map(({ case: n, test, verdict, why }) => ({ case: n, test, verdict, why })),
+    };
     P.writeJson(P.ticketFile(r, id, `review-${layer}.json`), { ...rec, sig: sign.sigOf(rec) });
     const bad = rec.verdicts.filter((v) => v.verdict !== 'proves');
     for (const v of bad) P.print(`TC-${v.case} ${v.verdict}: ${v.why}`);
@@ -401,7 +477,11 @@ const cmds = {
     if (sub === 'show') return P.print(JSON.stringify(ledger.read(r, id), null, 2));
     if (sub === 'linked') {
       const loose = ledger.linked(r, id, args);
-      return P.print(loose.length ? `not matched to a case yet: ${loose.join(', ')}` : 'recorded, every linked test is matched to a case');
+      return P.print(
+        loose.length
+          ? `not matched to a case yet: ${loose.join(', ')}`
+          : 'recorded, every linked test is matched to a case',
+      );
     }
     const known = planOf(r, id).cases.map((c) => c.id);
     if (!args.length) throw new Error(`usage: kensho jira ${sub} <ticket> <case...>`);
@@ -409,7 +489,10 @@ const cmds = {
       const a = state.approvalOf(r, id);
       if (!a.ok) throw new Error(`cannot post ${id}: ${a.why}`);
       const token = ledger[sub](r, id, args, known);
-      if (sub === 'claim') return P.print(`claim: ${args.join(', ')}\nThese cases are yours until you record or release them. To release one that Jira does not have: kensho jira release ${id} <case...> --token ${token}`);
+      if (sub === 'claim')
+        return P.print(
+          `claim: ${args.join(', ')}\nThese cases are yours until you record or release them. To release one that Jira does not have: kensho jira release ${id} <case...> --token ${token}`,
+        );
     } else if (sub === 'release') ledger.release(r, id, args, typeof flags.token === 'string' ? flags.token : '');
     else throw new Error('jira what? show, linked, claim, add or release');
     P.print(`${sub}: ${args.join(', ')}`);

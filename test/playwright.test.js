@@ -15,7 +15,8 @@ const CORE = path.join(__dirname, '..', 'plugins', 'kensho');
 const { lint } = require(path.join(PACK, 'lib', 'lint.js'));
 
 const rules = (src, o) => [...new Set(lint(src, o).map((f) => f.rule))];
-const inTest = (body) => `test('ABC-1:TC-1 x', async ({ page, request }) => {\n  ${body}\n  expect(r.status()).toBe(200);\n});\n`;
+const inTest = (body) =>
+  `test('ABC-1:TC-1 x', async ({ page, request }) => {\n  ${body}\n  expect(r.status()).toBe(200);\n});\n`;
 
 const BAD = {
   only: `test.only('x', async () => { expect(r.status()).toBe(200); });`,
@@ -35,20 +36,31 @@ const BAD = {
   'swallowed-check': inTest('try {\n    expect(r.status()).toBe(201);\n  } catch {}'),
   retries: `test.describe.configure({ retries: 10 });\n${inTest('')}`,
 };
-for (const [rule, src] of Object.entries(BAD)) test(`finds ${rule}`, () => assert.ok(rules(src).includes(rule), JSON.stringify(rules(src))));
+for (const [rule, src] of Object.entries(BAD))
+  test(`finds ${rule}`, () => assert.ok(rules(src).includes(rule), JSON.stringify(rules(src))));
 
-test('finds an action without await', () => assert.deepEqual(rules(inTest(`page.getByRole('link').click();`)), ['missing-await']));
+test('finds an action without await', () =>
+  assert.deepEqual(rules(inTest(`page.getByRole('link').click();`)), ['missing-await']));
 
 test('finds the other ways to make a test unable to fail', () => {
   const also = {
     'skipped-test': [`test.describe.skip('x', () => {});`, `test.describe.fixme('x', () => {});`],
     'fixed-wait': [inTest('await new Promise((r) => globalThis.setTimeout(r, 5000));')],
-    'check-in-if': [inTest('rows.length && expect(rows[0]).toBe(1);'), inTest('rows.length ? expect(rows[0]).toBe(1) : null;')],
+    'check-in-if': [
+      inTest('rows.length && expect(rows[0]).toBe(1);'),
+      inTest('rows.length ? expect(rows[0]).toBe(1) : null;'),
+    ],
     'trivial-check': [inTest(`expect('ok').toBe('ok');`), inTest('expect(1).toBe(1);')],
-    'loose-status': [inTest('expect(status).toBeLessThan(500);'), inTest('expect(String(r.status())).toMatch(/200|409/);'), inTest('expect(r.ok()).toBe(true);'), inTest('expect(r.status()).toBeTruthy();')],
+    'loose-status': [
+      inTest('expect(status).toBeLessThan(500);'),
+      inTest('expect(String(r.status())).toMatch(/200|409/);'),
+      inTest('expect(r.ok()).toBe(true);'),
+      inTest('expect(r.status()).toBeTruthy();'),
+    ],
     'blocked-host': [inTest(`await page.goto('https://Shop.example.com/admin');`)],
   };
-  for (const [rule, list] of Object.entries(also)) for (const src of list) assert.ok(rules(src, { blocked: ['shop.example.com'] }).includes(rule), `${rule}: ${src}`);
+  for (const [rule, list] of Object.entries(also))
+    for (const src of list) assert.ok(rules(src, { blocked: ['shop.example.com'] }).includes(rule), `${rule}: ${src}`);
 });
 
 test('accepts good code', () => {
@@ -65,9 +77,13 @@ test('accepts good code', () => {
     inTest(`if (process.env.CI) {\n    console.log('ci');\n  }`),
     inTest(`await\n  expect(page.getByRole('status')).toHaveText('Saved');`),
     inTest(`await Promise.all([\n    page.waitForResponse('/x'),\n    page.getByRole('button').click(),\n  ]);`),
-    inTest(`await Promise.all([\n    expect(page.getByRole('status')).toBeVisible(),\n    expect(page.getByRole('alert')).toBeHidden(),\n  ]);`),
+    inTest(
+      `await Promise.all([\n    expect(page.getByRole('status')).toBeVisible(),\n    expect(page.getByRole('alert')).toBeHidden(),\n  ]);`,
+    ),
     inTest(`await expect(page.getByRole('row')).toHaveText(['Order', '500', 'paid']);`),
-    inTest(`try {\n    expect(await made.json()).toMatchObject({ id });\n  } finally {\n    await request.delete('/x');\n  }`),
+    inTest(
+      `try {\n    expect(await made.json()).toMatchObject({ id });\n  } finally {\n    await request.delete('/x');\n  }`,
+    ),
     `test('ABC-1:TC-2 x', async ({ page }) => {\n  await assertCancelled(page, 7);\n});\n`,
   ];
   for (const g of good) assert.deepEqual(rules(g), [], g);
@@ -99,21 +115,42 @@ function project(app = { baseUrl: 'http://localhost:3100' }) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     fs.writeFileSync(path.join(dir, f), typeof text === 'string' ? text : JSON.stringify(text));
   };
-  write('.kensho/config.json', { name: 'Shop', stacks: { api: 'kensho-playwright', ui: null }, paths: { api: 'tests/api', ui: 'tests/ui', pages: 'tests/pages' }, app });
+  write('.kensho/config.json', {
+    name: 'Shop',
+    stacks: { api: 'kensho-playwright', ui: null },
+    paths: { api: 'tests/api', ui: 'tests/ui', pages: 'tests/pages' },
+    app,
+  });
   write('.kensho/tickets/ABC-1/cases.json', {});
   write('package.json', {});
   write('playwright.config.ts', 'export default {};');
   write('node_modules/@playwright/test/package.json', { version: '1.50.0', engines: { node: '>=18' } });
-  write('node_modules/@playwright/test/cli.js', `const fs = require('fs');
+  write(
+    'node_modules/@playwright/test/cli.js',
+    `const fs = require('fs');
 fs.writeFileSync('stub-args.json', JSON.stringify({ args: process.argv.slice(2), base: process.env.BASE_URL }));
-fs.copyFileSync('stub-report.json', process.env.PLAYWRIGHT_JSON_OUTPUT_FILE);`);
+fs.copyFileSync('stub-report.json', process.env.PLAYWRIGHT_JSON_OUTPUT_FILE);`,
+  );
   write('tests/support/fixtures.ts', `export { test, expect } from './base';`);
   write('tests/support/base.ts', `export { test, expect } from '@playwright/test';`);
   write('tests/api/a.spec.ts', `import { test, expect } from '../support/fixtures';\n${inTest('')}`);
-  const result = (title, status, expectedStatus = 'passed') => ({ title, file: 'tests/api/a.spec.ts', line: 2, tests: [{ status, expectedStatus, results: [{ status: 'x' }] }] });
-  const report = (specs) => write('stub-report.json', { suites: [{ title: 'a.spec.ts', specs: [], suites: [{ title: 'Cancel', specs }] }], errors: [] });
+  const result = (title, status, expectedStatus = 'passed', error) => ({
+    title,
+    file: 'tests/api/a.spec.ts',
+    line: 2,
+    tests: [{ status, expectedStatus, results: [{ status: 'x', errors: error ? [{ message: error }] : [] }] }],
+  });
+  const report = (specs) =>
+    write('stub-report.json', {
+      suites: [{ title: 'a.spec.ts', specs: [], suites: [{ title: 'Cancel', specs }] }],
+      errors: [],
+    });
   const cli = (...a) => {
-    const r = spawnSync(process.execPath, [path.join(PACK, 'lib', 'cli.js'), ...a], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir, BASE_URL: 'http://stub.local' }, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(PACK, 'lib', 'cli.js'), ...a], {
+      cwd: dir,
+      env: { ...process.env, CLAUDE_PROJECT_DIR: dir, BASE_URL: 'http://stub.local' },
+      encoding: 'utf8',
+    });
     return { code: r.status, out: r.stdout + r.stderr };
   };
   const run = () => cli('run', '--ticket', 'ABC-1', '--layer', 'api', 'tests/api/a.spec.ts');
@@ -123,7 +160,11 @@ fs.copyFileSync('stub-report.json', process.env.PLAYWRIGHT_JSON_OUTPUT_FILE);`);
 
 test('run writes a signed record with one result per test, for the address in the config', () => {
   const p = project();
-  p.report([p.result('ABC-1:TC-1 x', 'expected'), p.result('ABC-1:TC-2 known', 'expected', 'failed'), p.result('ABC-1:TC-3 later', 'skipped', 'skipped')]);
+  p.report([
+    p.result('ABC-1:TC-1 x', 'expected'),
+    p.result('ABC-1:TC-2 known', 'expected', 'failed', 'Expected: 409\nReceived: 200'),
+    p.result('ABC-1:TC-3 later', 'skipped', 'skipped'),
+  ]);
   const r = p.run();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /1 passed, 0 failed, 1 failed as expected \(known bugs\), 1 skipped/);
@@ -135,17 +176,43 @@ test('run writes a signed record with one result per test, for the address in th
   const rec = p.read('.kensho/tickets/ABC-1/run-api.json');
   assert.ok(require(path.join(CORE, 'lib', 'sign.js')).valid(rec), 'the core accepts the signature');
   assert.deepEqual([rec.ticket, rec.layer, rec.target, rec.ok], ['ABC-1', 'api', 'http://localhost:3100', true]);
-  assert.deepEqual(rec.tests.map((t) => [t.title, t.status]), [['Cancel > ABC-1:TC-1 x', 'passed'], ['Cancel > ABC-1:TC-2 known', 'expected-failure'], ['Cancel > ABC-1:TC-3 later', 'skipped']]);
+  assert.deepEqual(
+    rec.tests.map((t) => [t.title, t.status]),
+    [
+      ['Cancel > ABC-1:TC-1 x', 'passed'],
+      ['Cancel > ABC-1:TC-2 known', 'expected-failure'],
+      ['Cancel > ABC-1:TC-3 later', 'skipped'],
+    ],
+  );
+  // An expected failure says how it failed, so a reviewer can tell the known bug from any other failure.
+  assert.deepEqual(
+    rec.tests.map((t) => t.error),
+    [undefined, 'Expected: 409\nReceived: 200', undefined],
+  );
   // What the tests import, and the config, are part of what was run.
-  assert.deepEqual(Object.keys(rec.files), ['tests/api/a.spec.ts', 'tests/support/base.ts', 'tests/support/fixtures.ts', 'playwright.config.ts']);
+  assert.deepEqual(Object.keys(rec.files), [
+    'tests/api/a.spec.ts',
+    'tests/support/base.ts',
+    'tests/support/fixtures.ts',
+    'playwright.config.ts',
+  ]);
   const { createHash } = require('crypto');
-  assert.equal(rec.files['tests/api/a.spec.ts'], createHash('sha256').update(fs.readFileSync(path.join(p.dir, 'tests/api/a.spec.ts'))).digest('hex').slice(0, 16));
+  assert.equal(
+    rec.files['tests/api/a.spec.ts'],
+    createHash('sha256')
+      .update(fs.readFileSync(path.join(p.dir, 'tests/api/a.spec.ts')))
+      .digest('hex')
+      .slice(0, 16),
+  );
 });
 
 test('run warns when it follows a change to a file the other layer ran with', () => {
   const p = project();
   p.report([p.result('ABC-1:TC-1 x', 'expected')]);
-  p.write('.kensho/tickets/ABC-1/run-ui.json', { layer: 'ui', files: { 'tests/support/fixtures.ts': '0000000000000000', 'playwright.config.ts': 'x' } });
+  p.write('.kensho/tickets/ABC-1/run-ui.json', {
+    layer: 'ui',
+    files: { 'tests/support/fixtures.ts': '0000000000000000', 'playwright.config.ts': 'x' },
+  });
   assert.match(p.run().out, /warning: tests\/support\/fixtures\.ts changed after the last ui run of ABC-1/);
   fs.rmSync(path.join(p.dir, '.kensho/tickets/ABC-1/run-ui.json'));
   assert.doesNotMatch(p.run().out, /warning/);
@@ -156,6 +223,7 @@ test('run is not green when a test fails, is flaky, or nothing ran', () => {
   p.report([p.result('ABC-1:TC-1 x', 'expected'), p.result('ABC-1:TC-2 y', 'unexpected')]);
   assert.match(p.run().out, /FAILED Cancel > ABC-1:TC-2 y[\s\S]*not green/);
   assert.equal(p.read('.kensho/tickets/ABC-1/run-api.json').ok, false);
+  assert.equal(p.read('.kensho/tickets/ABC-1/run-api.json').tests[1].error, 'x');
   p.report([p.result('ABC-1:TC-1 x', 'flaky')]);
   assert.equal(p.run().code, 1);
   p.report([p.result('ABC-1:TC-1 x', 'skipped', 'skipped')]);
@@ -172,7 +240,10 @@ test('run refuses before starting: lint errors, a blocked host, or a ticket with
   p.write('tests/support/base.ts', `export const prod = 'https://shop.example.com';`);
   assert.match(p.run().out, /\[blocked-host\]/);
   p.write('tests/support/base.ts', '');
-  assert.match(p.cli('run', '--ticket', 'ZZZ-9', '--layer', 'api', 'tests/api/a.spec.ts').out, /ZZZ-9 has no test cases/);
+  assert.match(
+    p.cli('run', '--ticket', 'ZZZ-9', '--layer', 'api', 'tests/api/a.spec.ts').out,
+    /ZZZ-9 has no test cases/,
+  );
   assert.ok(!fs.existsSync(path.join(p.dir, '.kensho/tickets/ZZZ-9')));
   assert.ok(!started());
   const q = project({ baseUrl: 'https://shop.example.com', blockedHosts: ['shop.example.com'] });
@@ -181,10 +252,18 @@ test('run refuses before starting: lint errors, a blocked host, or a ticket with
 
 test('the write-time hook checks tests and page objects', () => {
   const p = project();
-  p.write('.kensho/config.json', { ...p.read('.kensho/config.json'), stacks: { api: 'kensho-playwright', ui: 'kensho-playwright' } });
+  p.write('.kensho/config.json', {
+    ...p.read('.kensho/config.json'),
+    stacks: { api: 'kensho-playwright', ui: 'kensho-playwright' },
+  });
   const after = (f, text) => {
     p.write(f, text);
-    return spawnSync(process.execPath, [path.join(PACK, 'lib', 'after-write.js')], { cwd: p.dir, env: { ...process.env, CLAUDE_PROJECT_DIR: p.dir }, encoding: 'utf8', input: JSON.stringify({ tool_input: { file_path: path.join(p.dir, f) } }) }).status;
+    return spawnSync(process.execPath, [path.join(PACK, 'lib', 'after-write.js')], {
+      cwd: p.dir,
+      env: { ...process.env, CLAUDE_PROJECT_DIR: p.dir },
+      encoding: 'utf8',
+      input: JSON.stringify({ tool_input: { file_path: path.join(p.dir, f) } }),
+    }).status;
   };
   assert.equal(after('tests/pages/OrdersPage.ts', 'export const open = (page) => page.waitForTimeout(500);'), 2);
   assert.equal(after('tests/ui/a.spec.ts', BAD.pause), 2);
@@ -199,6 +278,10 @@ test('the pack accepts the core version it ships with', () => {
   const want = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(range);
   assert.ok(want, `${range} should be a caret range`);
   // Below 1.0 a caret range holds the minor version fixed: ^0.2.0 does not accept 0.3.0.
-  assert.deepEqual([Number(want[1]), Number(want[2])], [major, minor], `${range} does not accept the core at ${manifest(CORE).version}`);
+  assert.deepEqual(
+    [Number(want[1]), Number(want[2])],
+    [major, minor],
+    `${range} does not accept the core at ${manifest(CORE).version}`,
+  );
   assert.ok(patch >= Number(want[3]));
 });
