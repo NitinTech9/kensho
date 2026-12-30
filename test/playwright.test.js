@@ -110,7 +110,7 @@ fs.copyFileSync('stub-report.json', process.env.PLAYWRIGHT_JSON_OUTPUT_FILE);`);
   write('tests/support/fixtures.ts', `export { test, expect } from './base';`);
   write('tests/support/base.ts', `export { test, expect } from '@playwright/test';`);
   write('tests/api/a.spec.ts', `import { test, expect } from '../support/fixtures';\n${inTest('')}`);
-  const result = (title, status, expectedStatus = 'passed') => ({ title, file: 'tests/api/a.spec.ts', line: 2, tests: [{ status, expectedStatus, results: [{ status: 'x' }] }] });
+  const result = (title, status, expectedStatus = 'passed', error) => ({ title, file: 'tests/api/a.spec.ts', line: 2, tests: [{ status, expectedStatus, results: [{ status: 'x', errors: error ? [{ message: error }] : [] }] }] });
   const report = (specs) => write('stub-report.json', { suites: [{ title: 'a.spec.ts', specs: [], suites: [{ title: 'Cancel', specs }] }], errors: [] });
   const cli = (...a) => {
     const r = spawnSync(process.execPath, [path.join(PACK, 'lib', 'cli.js'), ...a], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir, BASE_URL: 'http://stub.local' }, encoding: 'utf8' });
@@ -123,7 +123,7 @@ fs.copyFileSync('stub-report.json', process.env.PLAYWRIGHT_JSON_OUTPUT_FILE);`);
 
 test('run writes a signed record with one result per test, for the address in the config', () => {
   const p = project();
-  p.report([p.result('ABC-1:TC-1 x', 'expected'), p.result('ABC-1:TC-2 known', 'expected', 'failed'), p.result('ABC-1:TC-3 later', 'skipped', 'skipped')]);
+  p.report([p.result('ABC-1:TC-1 x', 'expected'), p.result('ABC-1:TC-2 known', 'expected', 'failed', 'Expected: 409\nReceived: 200'), p.result('ABC-1:TC-3 later', 'skipped', 'skipped')]);
   const r = p.run();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /1 passed, 0 failed, 1 failed as expected \(known bugs\), 1 skipped/);
@@ -136,6 +136,8 @@ test('run writes a signed record with one result per test, for the address in th
   assert.ok(require(path.join(CORE, 'lib', 'sign.js')).valid(rec), 'the core accepts the signature');
   assert.deepEqual([rec.ticket, rec.layer, rec.target, rec.ok], ['ABC-1', 'api', 'http://localhost:3100', true]);
   assert.deepEqual(rec.tests.map((t) => [t.title, t.status]), [['Cancel > ABC-1:TC-1 x', 'passed'], ['Cancel > ABC-1:TC-2 known', 'expected-failure'], ['Cancel > ABC-1:TC-3 later', 'skipped']]);
+  // An expected failure says how it failed, so a reviewer can tell the known bug from any other failure.
+  assert.deepEqual(rec.tests.map((t) => t.error), [undefined, 'Expected: 409\nReceived: 200', undefined]);
   // What the tests import, and the config, are part of what was run.
   assert.deepEqual(Object.keys(rec.files), ['tests/api/a.spec.ts', 'tests/support/base.ts', 'tests/support/fixtures.ts', 'playwright.config.ts']);
   const { createHash } = require('crypto');
@@ -156,6 +158,7 @@ test('run is not green when a test fails, is flaky, or nothing ran', () => {
   p.report([p.result('ABC-1:TC-1 x', 'expected'), p.result('ABC-1:TC-2 y', 'unexpected')]);
   assert.match(p.run().out, /FAILED Cancel > ABC-1:TC-2 y[\s\S]*not green/);
   assert.equal(p.read('.kensho/tickets/ABC-1/run-api.json').ok, false);
+  assert.equal(p.read('.kensho/tickets/ABC-1/run-api.json').tests[1].error, 'x');
   p.report([p.result('ABC-1:TC-1 x', 'flaky')]);
   assert.equal(p.run().code, 1);
   p.report([p.result('ABC-1:TC-1 x', 'skipped', 'skipped')]);

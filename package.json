@@ -1,6 +1,6 @@
 {
   "name": "kensho",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "license": "MIT",
   "description": "Development scripts for the Kensho plugins. The plugins themselves have no npm dependencies.",

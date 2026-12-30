@@ -209,10 +209,12 @@ function summarise(report, rel, r) {
         const last = t.results[t.results.length - 1] || {};
         // "expected" covers both a pass and a test marked test.fail() that did fail.
         const status = { unexpected: 'failed', flaky: 'flaky', skipped: 'skipped' }[t.status] || (t.expectedStatus === 'failed' ? 'expected-failure' : 'passed');
-        if (status === 'failed') rec.failures.push({ test: title, file: `${file}:${spec.line}`, error: tidy((last.errors || []).map((e) => e.message).join('\n') || last.status) });
+        const error = tidy((last.errors || []).map((e) => e.message).join('\n') || last.status);
+        if (status === 'failed') rec.failures.push({ test: title, file: `${file}:${spec.line}`, error });
         if (status !== 'failed' && !rel.includes(file)) continue;
         rec[count[status]]++;
-        if (rel.includes(file)) rec.tests.push({ title, file, status });
+        // How a test failed matters as much when the failure was expected: it must fail for the known bug's reason, not any reason.
+        if (rel.includes(file)) rec.tests.push({ title, file, status, ...(['failed', 'expected-failure'].includes(status) ? { error } : {}) });
       }
     }
     for (const s of suite.suites || []) visit(s, [...trail, s.title]);

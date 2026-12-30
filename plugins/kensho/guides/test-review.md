@@ -15,8 +15,8 @@ A run shows which tests pass. You decide whether each test would **fail if the p
 - **After a refusal, does it check nothing changed,** when the case says the record must not change?
 - **Could it pass while the product is wrong?** Look for a check of what the test itself sent, a check that only something is defined or truthy, a check reached only on one branch, a value copied from the response into the expectation, or setup that already puts the record in the end state.
 - **Does it rely on another test or on leftover data?**
-- **For a test that failed** (`status` is `failed` in the run record, with the error under `failures`): compare what it expected with the case. If the test asks for exactly what the approved case states and the product answered otherwise, the test `proves` its case and the failure is a product bug: say so in `why`. If the test expects something the case does not say, or its setup is at fault, it is `wrong`.
-- **For a case with `knownBug`:** the check must state the correct behaviour, and the expected-failure mark must be on this test only.
+- **For a test that failed** (`status` is `failed` in the run record, with its `error`): compare what it expected with the case. If the test asks for exactly what the approved case states and the product answered otherwise, the test `proves` its case and the failure is a product bug: say so in `why`. If the test expects something the case does not say, or its setup is at fault, it is `wrong`.
+- **For a case with `knownBug`:** the check must state the correct behaviour, and the expected-failure mark must be on this test only. Read the test's `error` in the run record: it must have failed on the check the known bug breaks. A test that fails earlier, in its setup or on another check, would stay "green" after the bug is fixed and proves nothing: that is `wrong`.
 
 ## Verdicts
 
