@@ -345,6 +345,26 @@ test('verdicts cover every test, name real tests and give a reason', () => {
   assert.equal(p.guard('Write', { file_path: path.join(p.dir, '.kensho/tickets', T, 'review-api.json') }), 'block');
 });
 
+test('changing a file one layer shares with the other is reported at once', () => {
+  const p = project();
+  p.ready();
+  p.approve();
+  const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(p.dir, f))).digest('hex').slice(0, 16);
+  fs.writeFileSync(path.join(p.dir, 'fixtures.ts'), 'one');
+  fs.writeFileSync(path.join(p.dir, 'a.spec.ts'), 'one');
+  const r = { ticket: T, layer: 'api', at: new Date().toISOString(), target: 'http://localhost:3000', ok: false, passed: 1, failed: 1, tests: [], files: { 'a.spec.ts': sha('a.spec.ts'), 'fixtures.ts': sha('fixtures.ts') } };
+  p.put('run-api.json', { ...r, sig: sign.sigOf(r) });
+  p.run('step', T, 'api', 'blocked', '--note', 'TC-2 fails');
+  assert.doesNotMatch(p.run('status', T).out, /warning|Out of date/);
+  // Writing the UI tests extends the shared fixtures.
+  fs.writeFileSync(path.join(p.dir, 'fixtures.ts'), 'two');
+  const warning = /warning: fixtures\.ts changed after the last api run, so that run and its review no longer count\. Run \/kensho:automate ABC-1 api again/;
+  assert.match(p.run('step', T, 'ui', 'blocked').out, warning);
+  assert.match(p.run('status', T).out, warning);
+  assert.match(p.run('status').out, /Out of date: the api run/);
+  assert.doesNotMatch(p.run('step', T, 'api', 'running').out, /warning/, 'the layer being worked on needs no warning about itself');
+});
+
 test('a step is skipped only when it has nothing to do, and redoing the cases cancels the approval', () => {
   const p = project();
   p.ready();

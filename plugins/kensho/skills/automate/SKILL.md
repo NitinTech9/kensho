@@ -11,7 +11,7 @@ Arguments: `$ARGUMENTS`: the ticket id, then `api` or `ui`. Without a layer, do 
 1. Run `kensho status <ID>`. If the cases are not approved, tell the user to run `/kensho:cases <ID>` and stop.
 2. Run `kensho doctor`. If the stack pack or the app is not ready, say what to fix and stop.
 3. Run `kensho step <ID> <layer> running`, then start the `kensho:automator` agent with the ticket id and the layer.
-4. **Check its report against the record.** Run `kensho status <ID>` and read `.kensho/tickets/<ID>/run-<layer>.json`. If they disagree, the record is right.
+4. **Check its report against the record.** Run `kensho status <ID>` and read `.kensho/tickets/<ID>/run-<layer>.json`. If they disagree, the record is right. If the status warns that the other layer's run is out of date, this work changed a file that layer uses: tell the user which file, and that the other layer must be automated again after this one.
 5. **Have the tests reviewed**, whether the run is green or red, as long as tests ran. Start the `kensho:test-reviewer` agent with the ticket id and the layer. It gives each test a verdict against its case, and for a failed test says whether the product or the test is at fault. Never write or record verdicts yourself.
    - Green run and every test proves its case: run `kensho step <ID> <layer> done`.
    - Red run and every test proves its case: the failures are product bugs. Leave the step blocked and report them.

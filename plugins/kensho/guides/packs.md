@@ -23,6 +23,7 @@ Each test puts `<ticket>:TC-<id>` in its **title**, for example `ABC-123:TC-4`. 
 3. Lint the files first, and run nothing when lint reports an error.
 4. Run without retries, and with a focused test (`.only`) as an error.
 5. Write the run record, whatever the result.
+6. Warn when a file in the other layer's run record for the same ticket has changed, because that run no longer counts. The core warns too, from `kensho status` and `kensho step`.
 
 ## The run record
 

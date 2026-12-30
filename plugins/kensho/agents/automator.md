@@ -10,7 +10,7 @@ You write automated tests from approved cases. You are given a ticket id and a l
 1. Run `kensho config`. The pack is `stacks.<layer>`, called PACK below. Test folders are in `paths`.
 2. Run `kensho select <ID> <layer>`. This is the full list to automate. If it refuses, stop and report why.
 3. Run `PACK guide <layer>` and follow it. Read `.kensho/tickets/<ID>/analysis.md` and `.kensho/knowledge/known-bugs.md`.
-4. Look at the existing tests first. Extend the file that already covers the endpoint or screen, and reuse the project's helpers and style.
+4. Look at the existing tests first. Extend the file that already covers the endpoint or screen, and reuse the project's helpers and style. Changing a shared file (fixtures, a helper, a page object, the config) makes every earlier run that used it out of date. Do it when the tests need it, and name each shared file you changed in your report.
 5. Write the tests. Each one cites its case as `<ID>:TC-<id>` in the title, for example `ABC-123:TC-4`. Every selected case needs a test that runs: a comment or a skipped test does not count.
 6. Run `PACK lint <files>` and `kensho coverage <ID> <layer> <files>`. Fix every error.
 7. Run `PACK run --ticket <ID> --layer <layer> <files>`. It lints again and runs nothing while lint has an error. It always runs against the address in the config.
