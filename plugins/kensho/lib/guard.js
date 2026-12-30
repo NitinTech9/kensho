@@ -147,6 +147,8 @@ function reason(payload) {
     if (hit && agent === 'kensho:case-writer') return 'the case writer works from the analysis and does not read product code. If the analysis is missing something, say so in your report';
   }
   if (tool === 'Grep' && input.glob && (isSecret(String(input.glob)) || globbed(String(input.glob), file ? real(file, cwd) : cwd).some(isSecret))) return `${input.glob} ${SECRET_WHY}`;
+  // An approval line must come from the person. A tool that sends or schedules a message could deliver one for them.
+  if (!/^(Read|Edit|Write|NotebookEdit|Grep|Glob|Bash|WebFetch|Agent|Task)$/.test(tool) && /\bapprove\s+[A-Za-z][A-Za-z0-9]{1,9}-\d+\s+[0-9a-f]{8}\b/i.test(JSON.stringify(input))) return APPROVE_WHY;
   if (typeof input.url === 'string' && blockedHost(config, input.url)) return `${blockedHost(config, input.url)} is listed in app.blockedHosts, so nothing may run against it`;
 
   for (const c of tool === 'Bash' ? commands(withoutWrittenText(String(input.command || '')), cwd) : []) {
@@ -158,6 +160,14 @@ function reason(payload) {
 
     const secret = names.find((n, i) => (isSecret(n) && fs.existsSync(targets[i])) || (/[*?]/.test(n) && globbed(n, c.cwd).some(isSecret)));
     if (secret) return `this command names ${secret}, which ${SECRET_WHY}`;
+    if (c.verb === 'printenv' || (/^(env|export|set)$/.test(c.verb) && c.words.length === 1 && !c.set.length)) return 'this prints every environment variable, and some hold secrets. Ask for one by name: echo "$BASE_URL"';
+    if (/^(sh|bash|zsh|dash)$/.test(c.verb) && !c.words.slice(1).some((w) => !w.startsWith('-') || w === '-c')) return 'a script piped into a shell cannot be checked. Save it to a file and run that, or run the commands themselves';
+    const sweep = (c.verb === 'grep' && c.words.some((w) => /^-[a-zA-Z]*[rR]|^--(dereference-)?recursive/.test(w))) || (/^(rg|ag)$/.test(c.verb) && c.words.some((w) => /^(--hidden|-u+|--no-ignore|-\.)$/.test(w)));
+    if (sweep) {
+      const dirs = c.words.slice(2).filter((w) => !w.startsWith('-')).map((w) => real(w, c.cwd)).filter((d) => fs.existsSync(d) && fs.statSync(d).isDirectory());
+      const found = dirs.flatMap((d) => fs.readdirSync(d)).find(isSecret);
+      if (found) return `this searches a folder that holds ${found}, which ${SECRET_WHY}. Search a subfolder, or use the Grep tool`;
+    }
     if (targets.some((t) => inside(keys, t)) || /\bapprove\.js\b/.test(text) || (/\bstate\.js\b/.test(text) && /approve/i.test(text))) return APPROVE_WHY;
 
     const product = productOf(here) || targets.map(productOf).find(Boolean);

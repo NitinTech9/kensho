@@ -17,7 +17,9 @@ function update(root, id, fn) {
 }
 
 const KEY = /^[A-Z][A-Z0-9]+-\d+$/;
-const RELEASE_MINUTES = 2;
+const RELEASE_MINUTES = 15;
+const crypto = require('crypto');
+const claimedAt = (p) => Date.parse(typeof p === 'string' ? p : (p || {}).at || 0);
 
 /** "01" and "1" are the same case. */
 function caseId(text) {
@@ -52,7 +54,9 @@ const claim = (root, id, args, known) =>
       if (!known.includes(Number(n))) throw new Error(`there is no case ${n}`);
       if (l.issues[n]) throw new Error(`case ${n} is already ${l.issues[n]}`);
     }
-    for (const n of ids) l.pending[n] = new Date().toISOString();
+    const token = crypto.randomBytes(4).toString('hex');
+    for (const n of ids) l.pending[n] = { at: new Date().toISOString(), token };
+    return token;
   });
 
 /** An issue is recorded for a case that was claimed, or when Jira already linked that issue to the ticket. */
@@ -70,13 +74,14 @@ const add = (root, id, args, known) =>
     }
   });
 
-/** Give up a claim. A fresh claim may belong to a create that is still on its way, so it has to age first. */
-const release = (root, id, args) =>
+/** Give up a claim. Whoever made it holds its token. Anyone else must wait until the create it stands for can no longer be on its way. */
+const release = (root, id, args, token) =>
   update(root, id, (l) => {
     const ids = args.map(caseId);
     for (const n of ids) {
-      const age = Date.now() - Date.parse(l.pending[n] || 0);
-      if (l.pending[n] && age < RELEASE_MINUTES * 6e4) throw new Error(`case ${n} was claimed ${Math.round(age / 1000)}s ago, and its issue may still be on its way. Search Jira again once the claim is ${RELEASE_MINUTES} minutes old`);
+      const p = l.pending[n];
+      const age = Date.now() - claimedAt(p);
+      if (p && !(token && p.token === token) && age < RELEASE_MINUTES * 6e4) throw new Error(`case ${n} was claimed ${Math.round(age / 6e4)} minute(s) ago, maybe by another session that is still creating its issue. Release it with the token its claim printed, or once it is ${RELEASE_MINUTES} minutes old`);
     }
     ids.forEach((n) => delete l.pending[n]);
   });

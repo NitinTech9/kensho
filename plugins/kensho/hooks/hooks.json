@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Read|Edit|Write|NotebookEdit|Grep|Glob|Bash|WebFetch|mcp__.*",
+        "matcher": "*",
         "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/lib/guard.js"], "timeout": 10 }]
       }
     ],

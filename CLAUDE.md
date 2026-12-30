@@ -37,7 +37,7 @@ The guard hook blocks the Edit and Write tools on the last three, and for subage
 - **There is no approve command.** `lib/approve.js` (UserPromptSubmit) records an approval when the user's whole message is `approve <ID> <code>`, where the code is the one `kensho review` printed for the list as it is on disk. Keep it that way: anything the model can run, it can run by mistake.
 - Approval stores a signed hash of `cases`, `findings`, `questions` and `publicEndpoints` (`state.js`), and `cases.render` must show every one of those fields. Any change to them cancels it, and `select`, `jira claim`, `jira add` and finishing a `jira`, `api` or `ui` step all require it to be current.
 - `kensho step <ID> <step> done` re-verifies the output (`whyNotDone` in `cli.js`), and `kensho status` re-verifies steps already marked done. For `api` and `ui` that means a signed run record for this ticket, layer and configured address, written after the approval, green, with file hashes that still match, and for every case a test titled `<ID>:TC-<id>` that passed (or failed as expected, only when the case has `knownBug`): `cases.unproven`.
-- Jira issues are claimed before creation and recorded after, so a lost reply is looked up instead of creating a duplicate. `add` takes only a claimed case or an issue recorded by `linked`, and a fresh claim cannot be released.
+- Jira issues are claimed before creation and recorded after, so a lost reply is looked up instead of creating a duplicate. `add` takes only a claimed case or an issue recorded by `linked`. A claim is released by the token it printed, or by anyone once it is 15 minutes old.
 
 **Hooks:**
 
@@ -50,6 +50,7 @@ The guard hook blocks the Edit and Write tools on the last three, and for subage
 
 ## Things to keep in step
 
+- Every row of "User flows" in the analysis has an id (F1, F2), and `cases.check` requires each to be named in the `flows` of a case or a finding.
 - `guides/*.md` are printed to agents by `kensho guide` and `kensho-playwright guide`, and the tests check some against the code: the analysis guide must name every section and risk in `analysis.js`, the example in the cases guide must pass `cases.check`, and the `ts` examples in the Playwright `api` and `ui` guides must pass `lint.js`.
 - Tests run the CLI and the hooks as child processes against a temporary project with its own home folder (the `project()` helper in `test/core.test.js`; `p.approve()` sends the approval message as the user would). The pack's `run` is tested against a stand-in for Playwright. Each error-level Playwright lint rule has a failing sample in `BAD` in `test/playwright.test.js`.
 - The demo app breaks one of its ticket's rules on purpose, so a correct end-to-end run finishes with a red test. Do not "fix" it.

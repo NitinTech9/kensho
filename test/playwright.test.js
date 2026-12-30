@@ -45,6 +45,7 @@ test('finds the other ways to make a test unable to fail', () => {
     'fixed-wait': [inTest('await new Promise((r) => globalThis.setTimeout(r, 5000));')],
     'check-in-if': [inTest('rows.length && expect(rows[0]).toBe(1);'), inTest('rows.length ? expect(rows[0]).toBe(1) : null;')],
     'trivial-check': [inTest(`expect('ok').toBe('ok');`), inTest('expect(1).toBe(1);')],
+    'loose-status': [inTest('expect(status).toBeLessThan(500);'), inTest('expect(String(r.status())).toMatch(/200|409/);'), inTest('expect(r.ok()).toBe(true);'), inTest('expect(r.status()).toBeTruthy();')],
     'blocked-host': [inTest(`await page.goto('https://Shop.example.com/admin');`)],
   };
   for (const [rule, list] of Object.entries(also)) for (const src of list) assert.ok(rules(src, { blocked: ['shop.example.com'] }).includes(rule), `${rule}: ${src}`);

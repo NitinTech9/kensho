@@ -18,7 +18,7 @@ function sourceProblem(ref, roots) {
 }
 
 /** { errors, warnings } for a parsed cases.json. `seen` is every case number used so far. */
-function check(plan, id, { root, config = {}, seen = [] } = {}) {
+function check(plan, id, { root, config = {}, seen = [], flows } = {}) {
   const errors = [];
   const warnings = [];
   if (!plan || typeof plan !== 'object') return { errors: ['cases.json is empty'], warnings };
@@ -65,6 +65,19 @@ function check(plan, id, { root, config = {}, seen = [] } = {}) {
   }
   for (const [i, f] of plan.findings.entries()) if (!f.title || !f.needs) errors.push(`finding ${i + 1}: title and needs are required`);
   for (const [i, q] of plan.questions.entries()) if (!q.question) errors.push(`question ${i + 1}: question is missing`);
+
+  // Every flow the analysis found is tested, or a finding says why it is not.
+  if (flows) {
+    const ids = flows.map((f) => f.id);
+    const used = new Set();
+    for (const x of [...plan.cases, ...plan.findings]) {
+      for (const f of Array.isArray(x.flows) ? x.flows : []) {
+        if (!ids.includes(f)) errors.push(`${x.id ? `TC-${x.id}` : `finding "${x.title}"`}: there is no flow ${f} in the analysis`);
+        used.add(f);
+      }
+    }
+    for (const f of flows) if (!used.has(f.id)) errors.push(`flow ${f.id} (${f.text}) has no case. Add "flows": ["${f.id}"] to the case that covers it, or to a finding that says why it is not tested`);
+  }
 
   // Per endpoint: the cases a reviewer nearly always asks for.
   const byEndpoint = new Map();

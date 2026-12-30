@@ -50,6 +50,7 @@ A developer's test proves the code. A tester's case proves the product: who does
       "id": 1,
       "section": "Cancelling an order",
       "layer": "ui",
+      "flows": ["F1"],
       "text": "Verify that a manager can cancel order 1042 before it ships, and it shows as Cancelled in the list.",
       "given": "a manager, and a paid order that has not shipped",
       "expected": { "message": "Order cancelled" },
@@ -83,6 +84,7 @@ A developer's test proves the code. A tester's case proves the product: who does
 - `evidence.kind` is `ticket`, `comment`, `pr`, `source`, `probe`, `existing-test` or `user-decision`. No evidence means it is a question, not a case. A `source` ref is `file:line` with the path from the top of the product code, as the analysis cites it. The check looks the file and line up.
 - `knownBug`: set it to a one-line reason when the product is wrong today. The case still states the correct behaviour. Only a case with `knownBug` may have a test that is expected to fail, and the reviewer sees the reason.
 - `extends`: the existing test file this belongs in, when there is one.
+- `flows`: the ids from "User flows" in the analysis that this case covers. Every flow needs a case, or a finding with the same `flows` field that says why it is not tested. The check refuses a list that leaves a flow out.
 - **Ids are permanent.** Tests and Jira point at them. Removing a case leaves a gap, and a new case gets the next unused number. The check refuses a number below the highest one ever used.
 - The reviewer is shown every field of every case, because all of it is approved. Write `given` and `expected` for a person to read.
 

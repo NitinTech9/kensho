@@ -34,7 +34,7 @@ test.describe('Cancel an order', () => {
 
 ## Rules
 
-1. **One exact status.** Never a list of accepted codes, and never a 5xx.
+1. **One exact status.** `expect(response.status()).toBe(409)`. Never a list of accepted codes, a range, a pattern, `ok()` or a 5xx.
 2. **Check what matters in the body**, with the values this test sent. `toBeDefined()` alone proves little.
 3. **After a change, read it back** through the API (or the database if the project has a helper). `expected.persisted` says how.
 4. **After a refusal, check nothing changed** when the case is about protecting data.

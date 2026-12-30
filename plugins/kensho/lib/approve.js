@@ -7,6 +7,8 @@ const { spawnSync } = require('child_process');
 const P = require('./project.js');
 const state = require('./state.js');
 const cases = require('./cases.js');
+const analysis = require('./analysis.js');
+const fs = require('fs');
 
 const ASK = /^\s*approve\s+([A-Za-z][A-Za-z0-9]{1,9}-\d+)\s+([0-9a-f]{8})\s*$/i;
 
@@ -24,7 +26,8 @@ function answer(payload) {
   const no = (why) => `Kensho did NOT record an approval for ${id}: ${why}.`;
   const plan = P.readJson(P.ticketFile(root, id, 'cases.json'));
   if (!plan) return no('it has no test cases yet');
-  const c = cases.check(plan, id, { root, config: P.loadConfigSafe(root).config, seen: state.read(root, id).caseIds });
+  const md = P.ticketFile(root, id, 'analysis.md');
+  const c = cases.check(plan, id, { root, config: P.loadConfigSafe(root).config, seen: state.read(root, id).caseIds, flows: fs.existsSync(md) ? analysis.flows(fs.readFileSync(md, 'utf8')) : undefined });
   if (c.errors.length) return no(`the list has problems (${c.errors[0]}). Run: kensho check ${id} cases`);
   if (plan.questions.length) return no(`${plan.questions.length} question(s) are still open. Answer them, update the cases and empty "questions"`);
   const steps = state.read(root, id).steps;

@@ -12,10 +12,10 @@ Argument: `$ARGUMENTS`, the ticket id. This creates issues other people see, and
 1. Run `kensho status <ID>`. Without a valid approval, stop and suggest `/kensho:cases <ID>`.
 2. Read the `jira` settings from `kensho config`. If the session has no Jira tool, say so and stop.
 3. Run `kensho step <ID> jira running`.
-4. **Settle leftovers.** Run `kensho jira show <ID>`. For each case under `pending`, search Jira for its summary. Found: `kensho jira add <ID> <case>=<KEY>`. Not found, after searching twice a minute apart: `kensho jira release <ID> <case>`. It refuses a claim less than two minutes old, because that issue may still be on its way.
+4. **Settle leftovers.** Run `kensho jira show <ID>`. For each case under `pending`, search Jira for its summary. Found: `kensho jira add <ID> <case>=<KEY>`. Not found, after searching twice a minute apart: `kensho jira release <ID> <case>`. A claim made in this session is released with `--token <the token its claim printed>`. Without the token it refuses a claim less than 15 minutes old, because another session may still be creating that issue.
 5. **Find what is already there.** Search Jira for every issue of type `testIssueType` linked to the ticket, reading all pages. Run `kensho jira linked <ID> <KEY...>` (no keys if there are none). For each one that checks the same thing as a case, run `kensho jira add <ID> <case>=<KEY>`. `add` accepts only a case you claimed or an issue recorded by `kensho jira linked`. If the search fails, stop.
 6. **Create the rest in batches of 5:**
-   1. `kensho jira claim <ID> <cases...>`
+   1. `kensho jira claim <ID> <cases...>`. Keep the token it prints
    2. Create each issue: project from the ticket key, type `testIssueType`, the case text as the summary (at most 255 characters), and any `extraFields`. Put `given` and `expected` in the description.
    3. `kensho jira add <ID> <case>=<KEY> ...`
    4. Link each new issue to the ticket with `linkType`.

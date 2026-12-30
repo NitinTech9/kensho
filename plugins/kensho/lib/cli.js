@@ -39,7 +39,7 @@ Jira record
   kensho jira linked <ticket> [KEY...]   tests Jira already links to the ticket
   kensho jira claim <ticket> <case...>   before creating their issues
   kensho jira add <ticket> <case=KEY...> after creating, or for an existing match
-  kensho jira release <ticket> <case...> a claimed case that Jira does not have`;
+  kensho jira release <ticket> <case...> --token <from claim>   a claimed case that Jira does not have`;
 
 function parse(argv) {
   const flags = {};
@@ -96,9 +96,15 @@ function checkTicketFile(t, id) {
   return { errors, warnings: [] };
 }
 
+/** The flows of the ticket's analysis, or undefined when there is no analysis to hold the cases to. */
+function flowsOf(r, id) {
+  const f = P.ticketFile(r, id, 'analysis.md');
+  return fs.existsSync(f) ? analysis.flows(fs.readFileSync(f, 'utf8')) : undefined;
+}
+
 function runCheck(r, id, what) {
   if (what === 'ticket') return checkTicketFile(P.readJson(P.ticketFile(r, id, 'ticket.json')), id);
-  if (what === 'cases') return cases.check(planOf(r, id), id, { root: r, config: P.loadConfig(r), seen: state.read(r, id).caseIds });
+  if (what === 'cases') return cases.check(planOf(r, id), id, { root: r, config: P.loadConfig(r), seen: state.read(r, id).caseIds, flows: flowsOf(r, id) });
   if (what === 'analysis') {
     const f = P.ticketFile(r, id, 'analysis.md');
     return fs.existsSync(f) ? analysis.check(fs.readFileSync(f, 'utf8')) : { errors: ['analysis.md is missing'], warnings: [] };
@@ -339,7 +345,7 @@ const cmds = {
     });
   },
 
-  jira({ rest: [sub, id, ...args] }) {
+  jira({ rest: [sub, id, ...args], flags }) {
     const r = root();
     P.checkTicket(id);
     if (sub === 'show') return P.print(JSON.stringify(ledger.read(r, id), null, 2));
@@ -352,8 +358,9 @@ const cmds = {
     if (sub === 'claim' || sub === 'add') {
       const a = state.approvalOf(r, id);
       if (!a.ok) throw new Error(`cannot post ${id}: ${a.why}`);
-      ledger[sub](r, id, args, known);
-    } else if (sub === 'release') ledger.release(r, id, args);
+      const token = ledger[sub](r, id, args, known);
+      if (sub === 'claim') return P.print(`claim: ${args.join(', ')}\nThese cases are yours until you record or release them. To release one that Jira does not have: kensho jira release ${id} <case...> --token ${token}`);
+    } else if (sub === 'release') ledger.release(r, id, args, typeof flags.token === 'string' ? flags.token : '');
     else throw new Error('jira what? show, linked, claim, add or release');
     P.print(`${sub}: ${args.join(', ')}`);
   },

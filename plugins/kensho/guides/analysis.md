@@ -33,7 +33,7 @@ Product code is at `productCode.paths` in `kensho config`. With none configured,
 
 `## Requirements vs code`: `| Requirement | Source | Status | Where |`. Status is implemented, partly, missing, or extra (the code does more than was asked).
 
-`## User flows`: `| Flow, in the user's words | Who | Screen or job | Code reached | New or regression |`. Follow each changed function up to what a user does. Include every existing flow that uses the changed code: each needs a "still works" test.
+`## User flows`: `| Id | Flow, in the user's words | Who | Screen or job | Code reached | New or regression |`. Number the rows F1, F2 and so on. Every flow must end up with a case or a finding, and the case check holds the list to that. Follow each changed function up to what a user does. Include every existing flow that uses the changed code: each needs a "still works" test.
 
 `## Endpoints and screens`: method and path, sign-in and role rules, statuses, request and response fields, and whether each was observed or read from code.
 
