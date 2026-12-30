@@ -1,0 +1,21 @@
+---
+name: automate
+description: Turn the approved test cases of a ticket into automated API or UI tests and run them. Use when the user asks to automate a ticket's test cases.
+argument-hint: <ticket> [api|ui]
+---
+
+# Automate the approved cases
+
+Arguments: `$ARGUMENTS`: the ticket id, then `api` or `ui`. Without a layer, do each one that has cases, one after the other and never at the same time.
+
+1. Run `kensho status <ID>`. If the cases are not approved, tell the user to run `/kensho:cases <ID>` and stop.
+2. Run `kensho doctor`. If the stack pack or the app is not ready, say what to fix and stop.
+3. Run `kensho step <ID> <layer> running`, then start the `kensho:automator` agent with the ticket id and the layer.
+4. **Check its report against the record.** Run `kensho status <ID>` and read `.kensho/tickets/<ID>/run-<layer>.json`. If they disagree, the record is right.
+5. Tell the user:
+   - the test files, and the passed, failed and skipped counts
+   - each suspected product bug, as steps, expected and actual. The test for it stays red until they decide. If they confirm the bug, add it to `.kensho/knowledge/known-bugs.md`, set `knownBug` on the case, and have the user approve the list again
+   - any case without a test, and why
+6. If the run taught us something about the product, offer to add it to `.kensho/knowledge/product/<module>.md`.
+
+Do not commit anything unless the user asks.

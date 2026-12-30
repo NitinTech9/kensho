@@ -1,0 +1,21 @@
+{
+  "name": "",
+  "stacks": { "api": null, "ui": null },
+  "paths": { "api": "tests/api", "ui": "tests/ui", "pages": "tests/pages" },
+  "app": {
+    "baseUrl": "http://localhost:3000",
+    "apiUrl": null,
+    "blockedHosts": []
+  },
+  "jira": {
+    "site": null,
+    "project": null,
+    "testIssueType": "Test",
+    "linkType": "Test",
+    "extraFields": {}
+  },
+  "productCode": {
+    "paths": [],
+    "repos": {}
+  }
+}

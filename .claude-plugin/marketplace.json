@@ -1,0 +1,17 @@
+{
+  "name": "kensho",
+  "description": "QA automation agents: ticket to reviewed test cases to automated tests, for any test stack",
+  "owner": { "name": "Nitin Pathak" },
+  "plugins": [
+    {
+      "name": "kensho",
+      "source": "./plugins/kensho",
+      "description": "Core: ticket analysis, manual test cases, human approval and Jira posting. Needs one stack pack for automation."
+    },
+    {
+      "name": "kensho-playwright",
+      "source": "./plugins/kensho-playwright",
+      "description": "Stack pack: Playwright + TypeScript, for UI and API tests"
+    }
+  ]
+}

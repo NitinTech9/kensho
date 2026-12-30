@@ -1,0 +1,11 @@
+{
+  "name": "kensho",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Development scripts for the Kensho plugins. The plugins themselves have no npm dependencies.",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "validate": "claude plugin validate . --strict && claude plugin validate plugins/kensho --strict && claude plugin validate plugins/kensho-playwright --strict"
+  },
+  "engines": { "node": ">=18" }
+}

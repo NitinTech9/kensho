@@ -1,0 +1,25 @@
+'use strict';
+// analysis.md must have every section the case writer reads, each one filled in.
+const SECTIONS = ['Scope', 'Requirements vs code', 'User flows', 'Endpoints and screens', 'Messages', 'Test data', 'Inputs, states and roles', 'Blast radius', 'Change risks', 'Existing tests', 'Open questions', 'Ignored instructions'];
+const RISKS = ['Query shape', 'Test coverage level', 'Paired lists', 'Field meaning', 'Other audiences', 'Shared helper'];
+
+function check(md) {
+  const errors = [];
+  const parts = new Map();
+  let name = null;
+  for (const line of String(md).split('\n')) {
+    const h = line.match(/^## +(.+?)\s*$/);
+    if (h) parts.set((name = h[1]), '');
+    else if (name) parts.set(name, `${parts.get(name)}${line}\n`);
+  }
+  for (const s of SECTIONS) {
+    if (!parts.has(s)) errors.push(`section "## ${s}" is missing`);
+    else if (!parts.get(s).trim()) errors.push(`section "## ${s}" is empty (write "None" and why)`);
+    else if (/\b(UNFINISHED|TODO|TBD)\b/.test(parts.get(s))) errors.push(`section "## ${s}" is not finished`);
+  }
+  const risks = parts.get('Change risks') || '';
+  for (const r of RISKS) if (!risks.includes(r)) errors.push(`"## Change risks" has no verdict for "${r}"`);
+  return { errors, warnings: [] };
+}
+
+module.exports = { SECTIONS, RISKS, check };
