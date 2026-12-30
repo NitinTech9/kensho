@@ -362,7 +362,8 @@ const cmds = {
     const a = state.approvalOf(r, P.checkTicket(id));
     if (!a.ok) throw new Error(`cannot review ${id}: ${a.why}`);
     const run = P.readJson(P.ticketFile(r, id, `run-${layer}.json`));
-    if (!run || !sign.valid(run) || !run.ok) throw new Error(`there is no green ${layer} run to review. The tests are run first`);
+    // A red run is reviewed too: the passing tests still need a verdict, and so does the claim that a failure is the product's fault.
+    if (!run || !sign.valid(run) || !(run.tests || []).length) throw new Error(`there is no ${layer} run to review. The tests are run first`);
     for (const f of Object.keys(run.files)) if (!fs.existsSync(path.join(r, f)) || sha(path.join(r, f)) !== run.files[f]) throw new Error(`${f} changed after the last run. It must be run again before it is reviewed`);
     const draft = P.readJson(P.ticketFile(r, id, `verdicts-${layer}.json`));
     if (!draft) throw new Error(`write the verdicts to .kensho/tickets/${id}/verdicts-${layer}.json first (see: kensho guide test-review)`);

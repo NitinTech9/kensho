@@ -312,7 +312,7 @@ test('verdicts cover every test, name real tests and give a reason', () => {
   const p = project();
   p.ready();
   p.approve();
-  assert.match(p.run('verdict', T, 'api').out, /no green api run to review/);
+  assert.match(p.run('verdict', T, 'api').out, /no api run to review/);
   const r = { ticket: T, layer: 'api', at: new Date().toISOString(), target: 'http://localhost:3000', ok: true, passed: 2, failed: 0, files: {}, tests: [{ title: `${T}:TC-2 a`, status: 'passed' }, { title: `${T}:TC-4 b`, status: 'passed' }] };
   p.put('run-api.json', { ...r, sig: sign.sigOf(r) });
   assert.match(p.run('verdict', T, 'api').out, /write the verdicts to/);
@@ -325,6 +325,11 @@ test('verdicts cover every test, name real tests and give a reason', () => {
   assert.match(verdicts([ok, { ...ok, case: 4 }]), /must be the full title of a test in the last run that cites TC-4/);
   assert.match(verdicts([ok, { ...ok, case: 4, test: `${T}:TC-4 b`, verdict: 'fine' }]), /"verdict" must be proves, weak, wrong/);
   assert.match(verdicts([ok, { ...ok, case: 4, test: `${T}:TC-4 b`, why: 'ok' }]), /"why" must say what the test checks/);
+  // A red run is reviewed too, and the review does not make it green.
+  const red = { ...r, ok: false, passed: 1, failed: 1, tests: [r.tests[0], { ...r.tests[1], status: 'failed' }] };
+  p.put('run-api.json', { ...red, sig: sign.sigOf(red) });
+  assert.match(verdicts([ok, { ...ok, case: 4, test: `${T}:TC-4 b`, why: 'Asks for the 401 the case states; the product answered 200.' }]), /2 of 2 tests prove their case/);
+  assert.match(p.run('step', T, 'api', 'done').out, /not green/);
   // Only the reviewer records verdicts, and the reviewer changes nothing else.
   const reviewer = { agent_id: 'x', agent_type: 'kensho:test-reviewer' };
   const cmd = { command: `kensho verdict ${T} api` };

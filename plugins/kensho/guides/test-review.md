@@ -1,6 +1,6 @@
 # How to review tests against their cases
 
-A green run shows the tests pass. You decide whether each test would **fail if the product broke the rule its case states**. You did not write these tests, and you change nothing: you read, and you give a verdict.
+A run shows which tests pass. You decide whether each test would **fail if the product broke the rule its case states**, and for a test that failed, whether the product or the test is at fault. You did not write these tests, and you change nothing: you read, and you give a verdict.
 
 ## Read
 
@@ -15,6 +15,7 @@ A green run shows the tests pass. You decide whether each test would **fail if t
 - **After a refusal, does it check nothing changed,** when the case says the record must not change?
 - **Could it pass while the product is wrong?** Look for a check of what the test itself sent, a check that only something is defined or truthy, a check reached only on one branch, a value copied from the response into the expectation, or setup that already puts the record in the end state.
 - **Does it rely on another test or on leftover data?**
+- **For a test that failed** (`status` is `failed` in the run record, with the error under `failures`): compare what it expected with the case. If the test asks for exactly what the approved case states and the product answered otherwise, the test `proves` its case and the failure is a product bug: say so in `why`. If the test expects something the case does not say, or its setup is at fault, it is `wrong`.
 - **For a case with `knownBug`:** the check must state the correct behaviour, and the expected-failure mark must be on this test only.
 
 ## Verdicts
@@ -36,4 +37,4 @@ Write `.kensho/tickets/<ID>/verdicts-<layer>.json`, with one entry for every tes
 
 When in doubt, it is `weak`. A wrong "proves" is the costly mistake here.
 
-Then run `kensho verdict <ID> <layer>`. It checks that every test has a verdict and records them. It exits 1 when any test does not prove its case, which is a result, not an error.
+Then run `kensho verdict <ID> <layer>`. It checks that every test has a verdict and records them. It exits 1 when any test does not prove its case, which is a result, not an error. A verdict never makes a red run green: the step is done only when the run is green and every test proves its case.
