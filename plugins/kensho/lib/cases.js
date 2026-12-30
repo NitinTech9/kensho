@@ -55,6 +55,8 @@ function check(plan, id, { root, config = {}, seen = [], flows } = {}) {
       else if (e.kind === 'source' && sourceProblem(e.ref, products)) errors.push(`${at}: evidence ${sourceProblem(e.ref, products)}`);
     }
     if (c.knownBug !== undefined && (typeof c.knownBug !== 'string' || !c.knownBug.trim())) errors.push(`${at}: knownBug must be the reason, in one line`);
+    // A known bug turns a red test green, so a person must have confirmed it first.
+    else if (c.knownBug && !ev.some((e) => e && e.kind === 'user-decision')) errors.push(`${at}: knownBug needs evidence of kind "user-decision": the user confirmed the bug and chose to keep the test as an expected failure. Until then leave knownBug out, report the bug as a finding, and let the test fail`);
     if (c.layer !== 'manual' && !c.given) errors.push(`${at}: "given" is missing (the data or state the test starts from)`);
     if (c.layer === 'api') {
       if (!ENDPOINT.test(c.endpoint || '')) errors.push(`${at}: endpoint must look like "POST /orders/{id}"`);
@@ -156,4 +158,25 @@ function unproven(list, tests, ticket) {
   return out;
 }
 
-module.exports = { LAYERS, EVIDENCE, check, render, casesFor, uncovered, unproven };
+const VERDICTS = ['proves', 'weak', 'wrong'];
+
+/** Problems in a reviewer's verdicts: one for every test that cites a case, each with a reason. `tests` is from the run record. */
+function verdictProblems(list, tests, verdicts, ticket) {
+  const out = [];
+  if (!Array.isArray(verdicts)) return ['"verdicts" must be a list'];
+  for (const [i, v] of verdicts.entries()) {
+    const at = `verdict ${i + 1}`;
+    if (!v || !list.some((c) => c.id === v.case)) out.push(`${at}: "case" must be the number of one of these cases`);
+    else if (!(tests || []).some((t) => t.title === v.test && cited(t.title, ticket).includes(v.case))) out.push(`${at}: "test" must be the full title of a test in the last run that cites TC-${v.case}`);
+    if (!v || !VERDICTS.includes(v.verdict)) out.push(`${at}: "verdict" must be ${VERDICTS.join(', ')}`);
+    if (!v || typeof v.why !== 'string' || v.why.trim().split(/\s+/).length < 5) out.push(`${at}: "why" must say what the test checks and how that matches the case, or what is missing`);
+  }
+  for (const c of list) {
+    for (const t of (tests || []).filter((x) => cited(x.title, ticket).includes(c.id))) {
+      if (!verdicts.some((v) => v && v.case === c.id && v.test === t.title)) out.push(`TC-${c.id}: no verdict for "${t.title}"`);
+    }
+  }
+  return out;
+}
+
+module.exports = { LAYERS, EVIDENCE, VERDICTS, check, render, casesFor, uncovered, unproven, verdictProblems };

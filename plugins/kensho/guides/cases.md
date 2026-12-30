@@ -82,7 +82,7 @@ A developer's test proves the code. A tester's case proves the product: who does
 
 - `layer` is `ui`, `api` or `manual`. A check that needs both goes to `ui`.
 - `evidence.kind` is `ticket`, `comment`, `pr`, `source`, `probe`, `existing-test` or `user-decision`. No evidence means it is a question, not a case. A `source` ref is `file:line` with the path from the top of the product code, as the analysis cites it. The check looks the file and line up.
-- `knownBug`: set it to a one-line reason when the product is wrong today. The case still states the correct behaviour. Only a case with `knownBug` may have a test that is expected to fail, and the reviewer sees the reason.
+- `knownBug`: never set it on your own. When the analysis shows the product is wrong today, write the case for the correct behaviour, add a finding, and let its test fail: that red test is the result. `knownBug` is added later, with a one-line reason and evidence of kind `user-decision`, once the user has confirmed the bug and chosen to keep the test as an expected failure. The check refuses it without that evidence. Only a case with `knownBug` may have a test that is expected to fail, and the reviewer sees the reason.
 - `extends`: the existing test file this belongs in, when there is one.
 - `flows`: the ids from "User flows" in the analysis that this case covers. Every flow needs a case, or a finding with the same `flows` field that says why it is not tested. The check refuses a list that leaves a flow out.
 - **Ids are permanent.** Tests and Jira point at them. Removing a case leaves a gap, and a new case gets the next unused number. The check refuses a number below the highest one ever used.

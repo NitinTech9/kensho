@@ -29,6 +29,7 @@ There is no build or lint step. CI runs `npm test` on Node 18 and 22. The plugin
 | `state.json` (steps and signed approval) | `kensho step`, `redo`, and the approval hook `approve.js` | `state.js` |
 | `jira.json` (case → issue ledger) | `kensho jira ...` | `ledger.js` |
 | `run-<layer>.json` (signed) | the pack's `run` command | `runProblem` in `cli.js` |
+| `verdicts-<layer>.json`, then `review-<layer>.json` (signed) | the `test-reviewer` agent, then `kensho verdict` | `reviewProblem` in `cli.js` |
 
 The guard hook blocks the Edit and Write tools on the last three, and for subagents also shell commands that are not plainly read-only. That is a nudge. What makes a hand-written approval or run record useless is the signature (`lib/sign.js`, key in `~/.config/kensho/key`).
 
@@ -36,7 +37,7 @@ The guard hook blocks the Edit and Write tools on the last three, and for subage
 
 - **There is no approve command.** `lib/approve.js` (UserPromptSubmit) records an approval when the user's whole message is `approve <ID> <code>`, where the code is the one `kensho review` printed for the list as it is on disk. Keep it that way: anything the model can run, it can run by mistake.
 - Approval stores a signed hash of `cases`, `findings`, `questions` and `publicEndpoints` (`state.js`), and `cases.render` must show every one of those fields. Any change to them cancels it, and `select`, `jira claim`, `jira add` and finishing a `jira`, `api` or `ui` step all require it to be current.
-- `kensho step <ID> <step> done` re-verifies the output (`whyNotDone` in `cli.js`), and `kensho status` re-verifies steps already marked done. For `api` and `ui` that means a signed run record for this ticket, layer and configured address, written after the approval, green, with file hashes that still match, and for every case a test titled `<ID>:TC-<id>` that passed (or failed as expected, only when the case has `knownBug`): `cases.unproven`.
+- `kensho step <ID> <step> done` re-verifies the output (`whyNotDone` in `cli.js`), and `kensho status` re-verifies steps already marked done. For `api` and `ui` that means a signed run record for this ticket, layer and configured address, written after the approval, green, with file hashes that still match, and for every case a test titled `<ID>:TC-<id>` that passed (or failed as expected, only when the case has `knownBug`): `cases.unproven`. After that it needs a review record for the same file hashes in which every test `proves` its case (`reviewProblem`). The guard lets only the `kensho:test-reviewer` agent run `kensho verdict`, and lets that agent write nothing but its verdicts file.
 - Jira issues are claimed before creation and recorded after, so a lost reply is looked up instead of creating a duplicate. `add` takes only a claimed case or an issue recorded by `linked`. A claim is released by the token it printed, or by anyone once it is 15 minutes old.
 
 **Hooks:**

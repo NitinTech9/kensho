@@ -17,7 +17,7 @@ const { commands } = require('./shell.js');
 const SECRET = /^(\.env(\..+)?|\.envrc|\.npmrc|\.netrc|.*\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|dsa|ed25519|ecdsa)|credentials(\.\w+)?|secrets?\.(json|ya?ml|toml|env)|service[-_]?account.*\.json)$/i;
 const NOT_SECRET = /\.(example|sample|template|dist|md|js|ts|java)$/i;
 const JIRA_WRITE = /(create|edit|update|delete|transition|add)\w*(issue|comment|worklog)|execute(Write|Destructive)$/i;
-const RECORD = /^\.kensho\/(tickets\/[^/]+\/(state|jira|run-[\w-]+)\.json|config(\.local)?\.json)$/i;
+const RECORD = /^\.kensho\/(tickets\/[^/]+\/(state|jira|(run|review)-[\w-]+)\.json|config(\.local)?\.json)$/i;
 const RUN_HOURS = 6;
 const FOLD = process.platform === 'darwin' || process.platform === 'win32';
 
@@ -144,6 +144,8 @@ function reason(payload) {
       if (hit) return `${hit} is product code, which is read only here. Tests belong in ${root}`;
       if (isRecord(target) && (sub || !/config(\.local)?\.json$/i.test(target))) return /config/i.test(path.basename(target)) ? 'an agent cannot change the Kensho config' : 'this record is written only by the kensho command (kensho step, kensho jira) and by the stack pack';
     }
+    // The reviewer judges the tests, so it writes its verdicts and nothing else.
+    if (agent === 'kensho:test-reviewer' && /^(Edit|Write|NotebookEdit)$/.test(tool) && !/^\.kensho\/tickets\/[^/]+\/verdicts-[\w-]+\.json$/i.test(path.relative(fold(home), fold(target)).split(path.sep).join('/'))) return 'the test reviewer changes no file but its verdicts. Say what is wrong with a test in the verdict';
     if (hit && agent === 'kensho:case-writer') return 'the case writer works from the analysis and does not read product code. If the analysis is missing something, say so in your report';
   }
   if (tool === 'Grep' && input.glob && (isSecret(String(input.glob)) || globbed(String(input.glob), file ? real(file, cwd) : cwd).some(isSecret))) return `${input.glob} ${SECRET_WHY}`;
@@ -160,6 +162,9 @@ function reason(payload) {
 
     const secret = names.find((n, i) => (isSecret(n) && fs.existsSync(targets[i])) || (/[*?]/.test(n) && globbed(n, c.cwd).some(isSecret)));
     if (secret) return `this command names ${secret}, which ${SECRET_WHY}`;
+    // Whoever wrote the tests does not get to pass them.
+    if (c.verb === 'kensho' && c.words[1] === 'verdict' && agent !== 'kensho:test-reviewer') return 'only the kensho:test-reviewer agent records verdicts on the tests. Start that agent';
+    if (agent === 'kensho:test-reviewer' && (c.writes.some((w) => w !== '/dev/null') || !readOnly(c))) return 'the test reviewer only reads, and records its verdicts with "kensho verdict"';
     if (c.verb === 'printenv' || (/^(env|export|set)$/.test(c.verb) && c.words.length === 1 && !c.set.length)) return 'this prints every environment variable, and some hold secrets. Ask for one by name: echo "$BASE_URL"';
     if (/^(sh|bash|zsh|dash)$/.test(c.verb) && !c.words.slice(1).some((w) => !w.startsWith('-') || w === '-c')) return 'a script piped into a shell cannot be checked. Save it to a file and run that, or run the commands themselves';
     const sweep = (c.verb === 'grep' && c.words.some((w) => /^-[a-zA-Z]*[rR]|^--(dereference-)?recursive/.test(w))) || (/^(rg|ag)$/.test(c.verb) && c.words.some((w) => /^(--hidden|-u+|--no-ignore|-\.)$/.test(w)));
@@ -187,7 +192,7 @@ function reason(payload) {
 
     if (sub) {
       const inKensho = inside(path.join(home, '.kensho'), here);
-      const touches = targets.some(isRecord) || /\.kensho\b.*\b(state|jira|run-[\w-]+|config(\.local)?)\.json/i.test(text) || (inKensho && /\b(state|jira|run-[\w-]+|config(\.local)?)\.json/i.test(text));
+      const touches = targets.some(isRecord) || /\.kensho\b.*\b(state|jira|(run|review)-[\w-]+|config(\.local)?)\.json/i.test(text) || (inKensho && /\b(state|jira|(run|review)-[\w-]+|config(\.local)?)\.json/i.test(text));
       const writesOne = c.writes.some((w) => isRecord(real(w, c.cwd)) || (inKensho && w !== '/dev/null'));
       if (writesOne || (touches && !reads)) return 'only the kensho command and the stack pack write these records, and an agent cannot change the Kensho config';
       if (agent.startsWith('kensho:') && sendsData(c) && /\/rest\/api\/[\w.]+\/issue/i.test(text)) return 'Kensho agents never write to Jira. Put it in your report and the main session will do it';
