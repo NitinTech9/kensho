@@ -82,3 +82,7 @@ claude --plugin-dir ./plugins/kensho --plugin-dir ./plugins/kensho-playwright
 To add a test tool, read [what a stack pack must provide](plugins/kensho/guides/packs.md) and copy `plugins/kensho-playwright`. A pack is one plugin with five commands and a signed run record. The core does not change.
 
 Raise `version` in a plugin's `plugin.json` with every release. Teammates get an update only when that number changes.
+
+## Licence
+
+[MIT](LICENSE)
