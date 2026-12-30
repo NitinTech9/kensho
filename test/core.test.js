@@ -419,7 +419,7 @@ test('tests may live inside the product repo', () => {
 test('records are written only by the commands that own them', () => {
   const p = project();
   const rec = `.kensho/tickets/${T}/state.json`;
-  for (const name of ['state.json', 'State.json', 'jira.json', 'run-api.json']) assert.equal(p.guard('Write', { file_path: path.join(p.dir, '.kensho/tickets', T, name) }), process.platform === 'linux' && name === 'State.json' ? 'allow' : 'block', name);
+  for (const name of ['state.json', 'State.json', 'jira.json', 'run-api.json']) assert.equal(p.guard('Write', { file_path: path.join(p.dir, '.kensho/tickets', T, name) }), 'block', name);
   assert.equal(p.guard('Edit', { file_path: path.join(p.dir, '.kensho/config.json') }), 'allow', 'setup edits the config');
   assert.equal(p.guard('Edit', { file_path: path.join(p.dir, '.kensho/config.json') }, AGENT), 'block');
   const agent = (command) => p.guard('Bash', { command }, AGENT);
