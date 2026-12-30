@@ -1,0 +1,24 @@
+> /kensho:automate ABC-123 ui
+
+● Bash(kensho status ABC-123)
+● Bash(kensho doctor)
+● Bash(kensho step ABC-123 ui running)
+
+● Agent(kensho:automator)
+  └ Bash(kensho-playwright guide ui)
+  └ Write(tests/pages/OrdersPage.ts)                one page object per screen
+  └ Write(tests/ui/orders.spec.ts)                  one test per case: "ABC-123:TC-1 ..."
+  └ Bash(kensho-playwright run --ticket ABC-123 --layer ui tests/ui/orders.spec.ts)
+     └ lint, then Playwright in a browser, then a signed run-ui.json
+     └ 5 passed, 0 failed, 0 failed as expected (known bugs), 0 skipped
+     └ warning, only if a file the API tests use was changed:
+       tests/support/fixtures.ts changed after the last api run of ABC-123,
+       so that run no longer counts
+
+● Agent(kensho:test-reviewer)
+  └ Write(.kensho/tickets/ABC-123/verdicts-ui.json)
+  └ Bash(kensho verdict ABC-123 ui)                 a signed review-ui.json: 5 of 5 prove their case
+
+● Bash(kensho step ABC-123 ui done)
+
+● UI tests done. Next: optional: /kensho:post ABC-123

@@ -1,0 +1,21 @@
+> /kensho:setup
+
+● looks at package.json and the test folders to find your test tool
+● asks once for what it could not find: project name, pack for API and for UI,
+  the app's address, Jira site and project, where the product code is
+
+● Bash(kensho init --name "Order desk" --api kensho-playwright --ui kensho-playwright)
+  └ created .kensho/config.json
+  └ created .kensho/knowledge/...
+● Edit(.kensho/config.json)                         app address, test folders, blocked hosts
+● Write(.kensho/config.local.json)                  product code folders on this computer
+
+● Bash(kensho-playwright init)
+  └ created playwright.config.ts, .env.example, tests/auth.setup.ts, tests/support/fixtures.ts
+  └ next: npm install -D @playwright/test && npx playwright install chromium
+  └ next: copy the example environment file to .env and fill in a test user yourself
+
+● Bash(kensho doctor)
+  └ Everything is ready.
+
+● Set up. Next: /kensho:analyze <ticket>

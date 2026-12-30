@@ -1,0 +1,13 @@
+> /kensho:analyze ABC-123
+
+● Bash(kensho status ABC-123)
+● reads the ticket from Jira, or asks you to paste it
+● Write(.kensho/tickets/ABC-123/ticket.json)
+● Bash(kensho step ABC-123 fetch done)
+
+● Agent(kensho:analyst)
+  └ reads the ticket and the product code (read only), and may open the app
+  └ Write(.kensho/tickets/ABC-123/analysis.md)      scope, risks, user flows F1, F2, ...
+  └ Bash(kensho step ABC-123 analyze done)          checks sections, risks, flow ids
+
+● Analysis done, with what it found. Next: /kensho:cases ABC-123

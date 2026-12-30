@@ -7,6 +7,10 @@ ticket → analysis → test cases → your approval → automated tests
                                                ↘ Jira (optional)
 ```
 
+![A ticket going through Kensho: the analysis finds a rule the product breaks, the user approves the test cases by sending a message, the API test for that rule fails, the reviewer confirms the tests are right, and the step stays blocked with a bug report](assets/demo/kensho-demo.gif)
+
+The animation replays the run of the [demo app](examples/demo-app/README.md), shortened. [How it is made](assets/demo/README.md).
+
 ## What you need
 
 - Claude Code
@@ -51,139 +55,31 @@ To try it without your own product, use the [demo app](examples/demo-app/README.
 
 ## What happens at each step
 
-This is what each command does, shortened. The lines after `>` are the ones you type. The counts, the approval code and the Jira keys are examples.
+This is what each command does, shortened. The lines after `>` are the ones you type. The text of each picture is in [assets/demo/steps](assets/demo/steps). The counts, the approval code and the Jira keys are examples.
 
 A guard hook checks every tool call shown here. It is what stops a write to product code, a read of a secrets file, a run against a blocked address, or an edit to a signed record.
 
 ### Setup, once per project
 
-```
-> /kensho:setup
-
-● looks at package.json and the test folders to find your test tool
-● asks once for what it could not find: project name, pack for API and for UI,
-  the app's address, Jira site and project, where the product code is
-
-● Bash(kensho init --name "Order desk" --api kensho-playwright --ui kensho-playwright)
-  └ created .kensho/config.json
-  └ created .kensho/knowledge/...
-● Edit(.kensho/config.json)                         app address, test folders, blocked hosts
-● Write(.kensho/config.local.json)                  product code folders on this computer
-
-● Bash(kensho-playwright init)
-  └ created playwright.config.ts, .env.example, tests/auth.setup.ts, tests/support/fixtures.ts
-  └ next: npm install -D @playwright/test && npx playwright install chromium
-  └ next: copy the example environment file to .env and fill in a test user yourself
-
-● Bash(kensho doctor)
-  └ Everything is ready.
-
-● Set up. Next: /kensho:analyze <ticket>
-```
+![/kensho:setup: finds the test tool, asks a few questions, runs kensho init, the pack init and kensho doctor](assets/demo/steps/setup.png)
 
 ### Analysis
 
-```
-> /kensho:analyze ABC-123
-
-● Bash(kensho status ABC-123)
-● reads the ticket from Jira, or asks you to paste it
-● Write(.kensho/tickets/ABC-123/ticket.json)
-● Bash(kensho step ABC-123 fetch done)
-
-● Agent(kensho:analyst)
-  └ reads the ticket and the product code (read only), and may open the app
-  └ Write(.kensho/tickets/ABC-123/analysis.md)      scope, risks, user flows F1, F2, ...
-  └ Bash(kensho step ABC-123 analyze done)          checks sections, risks, flow ids
-
-● Analysis done, with what it found. Next: /kensho:cases ABC-123
-```
+![/kensho:analyze: saves the ticket, then the analyst agent writes analysis.md and the step is checked](assets/demo/steps/analyze.png)
 
 ### Test cases and your approval
 
-```
-> /kensho:cases ABC-123
-
-● Agent(kensho:case-writer)
-  └ works from the analysis only, not the product code
-  └ Write(.kensho/tickets/ABC-123/cases.json)       12 cases, 3 findings
-  └ Bash(kensho check ABC-123 cases)                every flow has a case or a finding
-  └ Bash(kensho step ABC-123 cases done)
-
-● Bash(kensho review ABC-123)
-  └ prints every case, finding, question and public endpoint, then:
-    To approve, send:  approve ABC-123 3f9a1c2e
-
-● Here is the full list. Ask for changes, or send the approval line yourself.
-
-
-> approve ABC-123 3f9a1c2e
-
-● Approval hook
-  └ the code matches the list on disk, so a signed approval is recorded
-```
+![/kensho:cases: the case writer writes cases.json, kensho review prints the list, and the user sends the approve line](assets/demo/steps/cases.png)
 
 There is no approve command. Only this message, typed by you, approves. If the list changes afterwards, the code changes and the approval is cancelled.
 
 ### API tests
 
-```
-> /kensho:automate ABC-123 api
-
-● Bash(kensho status ABC-123)                       the approval is current
-● Bash(kensho doctor)                               the pack and the app are ready
-● Bash(kensho step ABC-123 api running)
-
-● Agent(kensho:automator)
-  └ Bash(kensho-playwright guide api)
-  └ Write(tests/api/orders.spec.ts)                 one test per case: "ABC-123:TC-6 ..."
-     └ lint hook: checks the file as it is written
-  └ Bash(kensho-playwright run --ticket ABC-123 --layer api tests/api/orders.spec.ts)
-     └ lint, then Playwright with no retries, then a signed run-api.json
-     └ 7 passed, 0 failed, 0 failed as expected (known bugs), 0 skipped
-
-● Bash(kensho status ABC-123)                       the report is checked against the record
-
-● Agent(kensho:test-reviewer)
-  └ reads each test against its case
-  └ Write(.kensho/tickets/ABC-123/verdicts-api.json)
-  └ Bash(kensho verdict ABC-123 api)                a signed review-api.json: 7 of 7 prove their case
-
-● Bash(kensho step ABC-123 api done)
-  └ checks again: the run is signed, green, after the approval, its files are
-    unchanged, every case has a passing test, and every test proves its case
-
-● API tests done. Next: /kensho:automate ABC-123 ui
-```
+![/kensho:automate api: the automator writes and runs the tests, the test reviewer records verdicts, and the step is checked again](assets/demo/steps/automate-api.png)
 
 ### UI tests
 
-```
-> /kensho:automate ABC-123 ui
-
-● Bash(kensho status ABC-123)
-● Bash(kensho doctor)
-● Bash(kensho step ABC-123 ui running)
-
-● Agent(kensho:automator)
-  └ Bash(kensho-playwright guide ui)
-  └ Write(tests/pages/OrdersPage.ts)                one page object per screen
-  └ Write(tests/ui/orders.spec.ts)                  one test per case: "ABC-123:TC-1 ..."
-  └ Bash(kensho-playwright run --ticket ABC-123 --layer ui tests/ui/orders.spec.ts)
-     └ lint, then Playwright in a browser, then a signed run-ui.json
-     └ 5 passed, 0 failed, 0 failed as expected (known bugs), 0 skipped
-     └ warning, only if a file the API tests use was changed:
-       tests/support/fixtures.ts changed after the last api run of ABC-123,
-       so that run no longer counts
-
-● Agent(kensho:test-reviewer)
-  └ Write(.kensho/tickets/ABC-123/verdicts-ui.json)
-  └ Bash(kensho verdict ABC-123 ui)                 a signed review-ui.json: 5 of 5 prove their case
-
-● Bash(kensho step ABC-123 ui done)
-
-● UI tests done. Next: optional: /kensho:post ABC-123
-```
+![/kensho:automate ui: the same steps for the UI tests, with page objects and a warning when a shared file changed](assets/demo/steps/automate-ui.png)
 
 Two paths are the same for API and UI and are not shown:
 
@@ -192,40 +88,11 @@ Two paths are the same for API and UI and are not shown:
 
 ### Jira, optional
 
-```
-> /kensho:post ABC-123
-
-● Bash(kensho status ABC-123)                       stops without a current approval
-● Bash(kensho step ABC-123 jira running)
-● Bash(kensho jira show ABC-123)                    settles what an earlier try left behind
-● Jira: search for test issues already linked to the ticket
-● Bash(kensho jira linked ABC-123 QA-90)            records the ones that exist
-● Bash(kensho jira claim ABC-123 1 2 3)             claims the cases before creating issues
-● Jira: create issue × 3
-● Bash(kensho jira add ABC-123 1=QA-101 2=QA-102 3=QA-103)
-● Bash(kensho step ABC-123 jira done)
-```
+![/kensho:post: finds issues already in Jira, claims the cases, creates the issues and records them](assets/demo/steps/post.png)
 
 ### At any time
 
-```
-> /kensho:status
-
-● Bash(kensho status)
-  └ ABC-123: fetch done, analyze done, cases done, api done, ui running.
-    Next: /kensho:automate ABC-123 ui
-
-
-> /kensho:fix-test tests/ui/orders.spec.ts
-
-● looks for the error in .kensho/knowledge/failures.md and known-bugs.md
-● Bash(kensho-playwright guide fix)
-● runs the test and reads the full error, then says which it is:
-  └ the test is wrong: fixes the cause, with no fixed wait, looser check or skip
-  └ the product is wrong: leaves the check alone and gives you a bug report
-  └ the environment is wrong: says what to fix
-● runs it again, at least 5 times for a flaky test
-```
+![/kensho:status shows each ticket and its next step, and /kensho:fix-test finds out why a test fails](assets/demo/steps/any-time.png)
 
 ## What it will not do
 

@@ -1,0 +1,16 @@
+> /kensho:status
+
+● Bash(kensho status)
+  └ ABC-123: fetch done, analyze done, cases done, api done, ui running.
+    Next: /kensho:automate ABC-123 ui
+
+
+> /kensho:fix-test tests/ui/orders.spec.ts
+
+● looks for the error in .kensho/knowledge/failures.md and known-bugs.md
+● Bash(kensho-playwright guide fix)
+● runs the test and reads the full error, then says which it is:
+  └ the test is wrong: fixes the cause, with no fixed wait, looser check or skip
+  └ the product is wrong: leaves the check alone and gives you a bug report
+  └ the environment is wrong: says what to fix
+● runs it again, at least 5 times for a flaky test

@@ -1,0 +1,26 @@
+> /kensho:automate ABC-123 api
+
+● Bash(kensho status ABC-123)                       the approval is current
+● Bash(kensho doctor)                               the pack and the app are ready
+● Bash(kensho step ABC-123 api running)
+
+● Agent(kensho:automator)
+  └ Bash(kensho-playwright guide api)
+  └ Write(tests/api/orders.spec.ts)                 one test per case: "ABC-123:TC-6 ..."
+     └ lint hook: checks the file as it is written
+  └ Bash(kensho-playwright run --ticket ABC-123 --layer api tests/api/orders.spec.ts)
+     └ lint, then Playwright with no retries, then a signed run-api.json
+     └ 7 passed, 0 failed, 0 failed as expected (known bugs), 0 skipped
+
+● Bash(kensho status ABC-123)                       the report is checked against the record
+
+● Agent(kensho:test-reviewer)
+  └ reads each test against its case
+  └ Write(.kensho/tickets/ABC-123/verdicts-api.json)
+  └ Bash(kensho verdict ABC-123 api)                a signed review-api.json: 7 of 7 prove their case
+
+● Bash(kensho step ABC-123 api done)
+  └ checks again: the run is signed, green, after the approval, its files are
+    unchanged, every case has a passing test, and every test proves its case
+
+● API tests done. Next: /kensho:automate ABC-123 ui
